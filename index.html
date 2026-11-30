@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#dff2ff">
+<meta name="description" content="晶圓製造大作戰！用 Overcooked 精神的晶片廚房，把沙子變成可以出貨的晶片。">
+<title>晶圓製造大作戰！ The Wafer Manufacturing Process</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; margin: 0; padding: 0;
+    background: radial-gradient(circle at 50% 20%, #1c3a5c, #091525 70%);
+    overflow: hidden;
+    font-family: "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  #stage {
+    position: relative; width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas {
+    display: block;
+    touch-action: none;
+    outline: none;
+    border-radius: 10px;
+    background: #eaf8ff;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+  }
+  #rotate-hint {
+    display: none;
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+    padding: 7px 14px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92); color: #2b3a55;
+    border: 2px solid #2b3a55; font-size: 12px; font-weight: 800;
+    white-space: nowrap; z-index: 5; pointer-events: none;
+  }
+  @media (max-width: 700px) {
+    canvas { border-radius: 0; box-shadow: none; }
+  }
+  @media (orientation: portrait) and (max-width: 760px) {
+    #rotate-hint { display: block; }
+  }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game" width="960" height="540" aria-label="晶圓製造大作戰遊戲畫面"></canvas>
+  </div>
+  <div id="rotate-hint">↻ 建議將手機轉為橫向，操作更順手</div>
+  <noscript style="color:#fff;font-size:18px;text-align:center;padding:24px">請開啟 JavaScript 才能遊玩「晶圓製造大作戰！」</noscript>
+  <script src="game.js"></script>
+</body>
+</html>
