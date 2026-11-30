@@ -1252,7 +1252,11 @@ function updatePlay(dt) {
   if (!lv) { finishAttempt(); return; }
   if (!lv.over) {
     if (lv.time !== null && lv.time !== undefined) {
+      if (play.prevTime == null) play.prevTime = 99;
       lv.time = Math.max(0, lv.time - dt);
+      if (lv.time <= 5 && play.prevTime > 5) { Sfx.warn(); FX.text(480, 100, '剩 5 秒！', '#ffb060', 18); }
+      else if (lv.time <= 3 && play.prevTime > 3) { Sfx.warn(); FX.text(480, 100, '剩 3 秒！', '#ff9a7a', 18); }
+      play.prevTime = lv.time;
       if (lv.time <= 0) {
         if (typeof lv.onTimeout === 'function') lv.onTimeout();
         else lv.over = true;
