@@ -130,7 +130,7 @@ function toggleMute() {
 
 /* ---------------- Save ---------------- */
 const SAVE_KEY = 'waferfab_v1';
-const store = { scores: new Array(12).fill(null), best: 0 };
+const store = { scores: new Array(3).fill(null), best: 0 };
 let saveEnabled = true;
 
 function loadStore() {
@@ -139,8 +139,8 @@ function loadStore() {
     if (!raw) return;
     const d = JSON.parse(raw);
     if (!d || typeof d !== 'object') return;
-    if (Array.isArray(d.scores) && d.scores.length === 12) {
-      for (let i = 0; i < 12; i++) {
+    if (Array.isArray(d.scores) && d.scores.length === 3) {
+      for (let i = 0; i < 3; i++) {
         const v = d.scores[i];
         if (v === null || v === undefined) store.scores[i] = null;
         else if (typeof v === 'number' && isFinite(v)) store.scores[i] = clamp(v, 0, 100);
@@ -149,7 +149,7 @@ function loadStore() {
     }
     if (typeof d.best === 'number' && isFinite(d.best)) store.best = clamp(d.best, 0, 100);
   } catch (e) {
-    store.scores = new Array(12).fill(null);
+    store.scores = new Array(3).fill(null);
     store.best = 0;
   }
 }
@@ -184,16 +184,16 @@ function verdictOf(score) {
 function allDone() { return store.scores.every((s) => s !== null); }
 function composite() {
   if (!allDone()) return null;
-  return store.scores.reduce((a, b) => a + b, 0) / 12;
+  return store.scores.reduce((a, b) => a + b, 0) / 3;
 }
 function nextUnfinished() {
-  for (let i = 0; i < 12; i++) if (store.scores[i] === null) return i;
-  return 11;
+  for (let i = 0; i < 3; i++) if (store.scores[i] === null) return i;
+  return 2;
 }
 function unlockedCount() {
   let n = 0;
-  while (n < 12 && store.scores[n] !== null) n++;
-  return Math.min(12, n + 1);
+  while (n < 3 && store.scores[n] !== null) n++;
+  return Math.min(3, n + 1);
 }
 
 /* ---------------- FX manager ---------------- */
@@ -512,19 +512,71 @@ function drawWafer(x, y, r, opt) {
   ctx.restore();
 }
 
-/* ---------------- UI buttons / input ---------------- */
+/* ================================================================
+   晶圓製造大作戰！— 連續製程廚房
+   同一個廚房、12 個工作站、即時搬運與加工、訂單與耐心。
+   ================================================================ */
 let scene = 'TITLE';
 let sceneT = 0;
 const pointer = { x: W / 2, y: H / 2, down: false, id: null };
 let BTNS = [];
 let keys = {};
-let curIdx = 0;
-let selectedIdx = 0;
-let briefOpen = false;
-let play = null;
+let selectedShift = 0;
+let curShift = 0;
+let shift = null;
 let result = null;
 let finalData = null;
+let briefOpen = false;
 let combo = 0, maxCombo = 0;
+
+const SHIFTS = [
+  {
+    name: '早班・暖機', short: '早班', stage: 1, icon: '🏜️',
+    goal: 2, time: 150, patience: 82,
+    desc: '先熟悉 12 道工序。把第一批晶片準時送到出貨台。',
+    focus: '晶圓基片製造：純化、長晶、切片、研磨。'
+  },
+  {
+    name: '中班・量產', short: '中班', stage: 2, icon: '⚙️',
+    goal: 3, time: 170, patience: 68,
+    desc: '訂單變多、客人耐心變短。保持品質，也保持節奏。',
+    focus: '前段製程：氧化、塗佈、曝光、蝕刻、植入、檢測。'
+  },
+  {
+    name: '夜班・趕出貨', short: '夜班', stage: 3, icon: '📦',
+    goal: 4, time: 190, patience: 56,
+    desc: '最後一班，四片晶片都要出貨。手腳要快，良率也要顧。',
+    focus: '後段製程：切割、封裝與最終測試。'
+  }
+];
+
+const STATIONS = [
+  { name: '矽砂純化', real: '矽砂提煉', icon: 'sand', stage: 1, action: 'purify', tip: '石英砂純化到 11 個 9，才能做電子級矽。' },
+  { name: '長晶', real: '柴氏長晶法', icon: 'crystal', stage: 1, action: 'crystal', tip: '1420°C 熔融矽，拉速決定晶棒粗細。' },
+  { name: '切片', real: '晶圓切片', icon: 'saw', stage: 1, action: 'slice', tip: '鑽石線鋸把晶棒切成薄片。' },
+  { name: '研磨拋光', real: '研磨與 CMP', icon: 'polish', stage: 1, action: 'polish', tip: '磨平切割損傷，表面要像鏡子。' },
+  { name: '氧化沉積', real: '氧化與薄膜沉積', icon: 'oven', stage: 2, action: 'thermal', tip: '溫度均勻，薄膜厚度才會均勻。' },
+  { name: '光阻塗佈', real: '光阻塗佈', icon: 'drop', stage: 2, action: 'coating', tip: '滴在中心，高速旋轉鋪成薄膜。' },
+  { name: '光刻曝光', real: '光刻曝光', icon: 'mask', stage: 2, action: 'exposure', tip: '光罩對準誤差可能只有幾奈米。' },
+  { name: '蝕刻', real: '蝕刻', icon: 'etch', stage: 2, action: 'etch', tip: '把沒被保護的材料精準移除。' },
+  { name: '離子植入', real: '離子植入', icon: 'ion', stage: 2, action: 'implant', tip: '劑量恰到好處，導電特性才正確。' },
+  { name: '晶圓檢測', real: '晶圓檢測', icon: 'scan', stage: 2, action: 'inspect', tip: '及早找出微粒、刮痕與圖案缺陷。' },
+  { name: '晶圓切割', real: '晶圓切割', icon: 'blade', stage: 3, action: 'dicing', tip: '沿切割道把晶圓切成獨立晶粒。' },
+  { name: '封裝測試', real: '封裝與測試', icon: 'box', stage: 3, action: 'package', tip: '符合規格的良品才能出貨。' }
+];
+STATIONS.forEach((s, i) => {
+  s.idx = i;
+  s.w = 122; s.h = 76;
+  if (i < 6) { s.x = 160 + i * 140; s.y = 146; s.row = 'top'; s.approachY = s.y + 76; }
+  else { s.x = 860 - (i - 6) * 140; s.y = 420; s.row = 'bottom'; s.approachY = s.y - 76; }
+});
+const SOURCE = { x: 86, y: 230, w: 120, h: 58, name: '原料砂', icon: 'sand', approachX: 176 };
+const SHIPPING = { x: 86, y: 330, w: 120, h: 58, name: '出貨台', icon: 'box', approachX: 176 };
+const MAP_CARDS = [
+  { x: 58, y: 118, w: 272, h: 300 },
+  { x: 344, y: 118, w: 272, h: 300 },
+  { x: 630, y: 118, w: 272, h: 300 }
+];
 
 const BTN_STYLE = {
   yellow: ['#ffe584', '#ffc02e', INK],
@@ -542,18 +594,14 @@ function button(id, x, y, w, h, label, fn, opt) {
   BTNS.push(b);
   const cs = BTN_STYLE[opt.color || 'yellow'] || BTN_STYLE.yellow;
   ctx.save();
-  if (b.disabled) ctx.globalAlpha = 0.5;
+  if (b.disabled) ctx.globalAlpha = 0.48;
   const lift = hover && !b.disabled ? -2 : 0;
   fillRR(x, y + 5, w, h, opt.radius == null ? 14 : opt.radius, 'rgba(30,48,76,.22)');
   const g = ctx.createLinearGradient(0, y, 0, y + h);
   g.addColorStop(0, cs[0]); g.addColorStop(1, cs[1]);
   fillRR(x, y + lift, w, h, opt.radius == null ? 14 : opt.radius, g, INK, 3);
-  if (hover && !b.disabled) {
-    fillRR(x + 7, y + lift + 6, w - 14, h * 0.32, 8, 'rgba(255,255,255,.3)');
-  }
-  if (label) {
-    text(label, x + w / 2, y + lift + h / 2 + 1, opt.size || 20, cs[2], 'center', '900', cs[2] === '#ffffff' ? 'rgba(28,48,72,.6)' : null, 4);
-  }
+  if (hover && !b.disabled) fillRR(x + 7, y + lift + 6, w - 14, h * 0.3, 8, 'rgba(255,255,255,.3)');
+  if (label) text(label, x + w / 2, y + lift + h / 2 + 1, opt.size || 20, cs[2], 'center', '900', cs[2] === '#ffffff' ? 'rgba(28,48,72,.6)' : null, 4);
   ctx.restore();
   return b;
 }
@@ -580,15 +628,17 @@ function goScene(s) {
   pointer.down = false;
   FX.rings.length = 0;
 }
+function backToMap() {
+  result = null; finalData = null; shift = null; briefOpen = false;
+  goScene('MAP');
+}
 function startBriefing(i) {
-  if (i < 0 || i > 11) return;
-  selectedIdx = i; curIdx = i; briefOpen = false;
+  selectedShift = clamp(i, 0, 2);
+  briefOpen = false;
   goScene('BRIEFING');
 }
-function backToMap() { result = null; finalData = null; goScene('MAP'); }
 
-const noStart = '，。！？、；：）」』》〉%…,.!?;:)]}';
-
+/* ---------------- backdrop / icons ---------------- */
 function drawBackdrop(opt) {
   opt = opt || {};
   const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -600,7 +650,7 @@ function drawBackdrop(opt) {
   for (let x = 0; x <= W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
   ctx.restore();
-  ctx.save(); ctx.globalAlpha = 0.35;
+  ctx.save(); ctx.globalAlpha = 0.32;
   for (let i = 0; i < 7; i++) {
     const x = (i * 173 + t * (6 + i)) % (W + 120) - 60;
     const y = 80 + ((i * 83 + Math.sin(t * 0.6 + i) * 14) % 400);
@@ -609,9 +659,11 @@ function drawBackdrop(opt) {
   }
   ctx.restore();
 }
+
 function drawMiniIcon(kind, x, y, s, rot) {
   ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot);
-  if (kind === 'flame') drawFlame(0, 0, s / 18, sceneT * 2, true);
+  const t = sceneT || 0;
+  if (kind === 'flame') drawFlame(0, 0, s / 18, t * 2, true);
   else if (kind === 'chip') {
     fillRR(-s, -s, s * 2, s * 2, 3, '#3a4d6b', INK, 1.5);
     ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 1.6;
@@ -628,7 +680,7 @@ function drawMiniIcon(kind, x, y, s, rot) {
     }
     ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.arc(0, 0, s * 0.28, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
-  } else if (kind === 'bolt') {
+  } else if (kind === 'bolt' || kind === 'ion') {
     ctx.fillStyle = '#ffe16b'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(-s * 0.2, -s); ctx.lineTo(s * 0.7, -s * 0.1); ctx.lineTo(s * 0.15, -s * 0.1); ctx.lineTo(s * 0.35, s); ctx.lineTo(-s * 0.7, s * 0.05); ctx.lineTo(-s * 0.1, s * 0.05); ctx.closePath(); ctx.fill(); ctx.stroke();
   } else if (kind === 'box') {
@@ -640,6 +692,48 @@ function drawMiniIcon(kind, x, y, s, rot) {
     ctx.strokeStyle = '#9db2c8'; ctx.beginPath(); ctx.arc(0, 0, s * 0.55, 0, TAU); ctx.stroke();
   } else if (kind === 'star') {
     drawStar(0, 0, s, '#ffe16b', INK);
+  } else if (kind === 'sand') {
+    ctx.fillStyle = '#f2ca62'; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(0, s * 0.15, s, s * 0.62, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffeaa0'; ctx.beginPath(); ctx.ellipse(0, s * 0.06, s * 0.72, s * 0.4, 0, 0, TAU); ctx.fill();
+  } else if (kind === 'crystal') {
+    ctx.fillStyle = '#cfdbe8'; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-s * 0.32, -s); ctx.lineTo(s * 0.32, -s); ctx.lineTo(s * 0.4, s * 0.8); ctx.lineTo(-s * 0.4, s * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffd05e'; ctx.beginPath(); ctx.ellipse(0, s * 0.8, s * 0.72, s * 0.24, 0, 0, TAU); ctx.fill(); ctx.stroke();
+  } else if (kind === 'saw') {
+    ctx.fillStyle = '#d2deea'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, rr = i % 2 ? s : s * 0.78; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#8fd9ff'; ctx.beginPath(); ctx.arc(0, 0, s * 0.3, 0, TAU); ctx.fill(); ctx.stroke();
+  } else if (kind === 'polish') {
+    ctx.fillStyle = '#dfeaf5'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(0, 0, s, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#9fe3ff'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.62, Math.PI * 0.1, Math.PI * 0.7); ctx.stroke();
+    drawStar(s * 0.52, -s * 0.5, s * 0.3, '#fff3a3', '#c58a00');
+  } else if (kind === 'oven') {
+    fillRR(-s, -s * 0.7, s * 2, s * 1.4, 3, '#9aa8b8', INK, 1.4);
+    fillRR(-s * 0.72, -s * 0.42, s * 1.44, s * 0.8, 2, '#ffe0a0', '#a86400', 1);
+    drawFlame(0, s * 0.2, s * 0.045, t * 3, true);
+  } else if (kind === 'mask') {
+    ctx.fillStyle = 'rgba(140,92,246,.8)'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+    ctx.fillRect(-s, -s, s * 2, s * 2); ctx.strokeRect(-s, -s, s * 2, s * 2);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, -s * 0.7); ctx.lineTo(0, s * 0.7); ctx.moveTo(-s * 0.7, 0); ctx.lineTo(s * 0.7, 0); ctx.stroke();
+  } else if (kind === 'etch') {
+    fillRR(-s, -s * 0.6, s * 2, s * 0.5, 2, '#ef8a7a', INK, 1.2);
+    fillRR(-s, -s * 0.1, s * 2, s * 0.5, 2, '#76b8ea', INK, 1.2);
+    fillRR(-s, s * 0.4, s * 2, s * 0.5, 2, '#b8c2cc', INK, 1.2);
+    ctx.fillStyle = '#243445'; ctx.fillRect(-s * 0.22, -s * 0.6, s * 0.44, s * 0.9);
+  } else if (kind === 'scan') {
+    ctx.strokeStyle = INK; ctx.fillStyle = 'rgba(190,235,255,.75)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(-s * 0.14, -s * 0.14, s * 0.62, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = s * 0.18; ctx.beginPath(); ctx.moveTo(s * 0.32, s * 0.32); ctx.lineTo(s * 0.9, s * 0.9); ctx.stroke();
+  } else if (kind === 'blade') {
+    ctx.fillStyle = '#d2deea'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-s, s * 0.7); ctx.lineTo(s, s * 0.7); ctx.lineTo(0, -s); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#8fd9ff'; ctx.beginPath(); ctx.moveTo(0, -s * 0.4); ctx.lineTo(0, s * 0.5); ctx.stroke();
   } else {
     ctx.fillStyle = '#ff9f68'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.arc(0, 0, s, 0, TAU); ctx.fill(); ctx.stroke();
@@ -647,21 +741,27 @@ function drawMiniIcon(kind, x, y, s, rot) {
   ctx.restore();
 }
 
-/* ---------------- TITLE ---------------- */
+function drawStarsRow(x, y, count, size, gap) {
+  for (let i = 0; i < 3; i++) {
+    drawStar(x + (i - 1) * (gap || size * 2.3), y, size, i < count ? '#ffd83d' : 'rgba(255,255,255,.7)', i < count ? '#b78200' : '#aeb9c6');
+  }
+}
+
+/* ---------------- title ---------------- */
 function drawTitle() {
   const t = sceneT;
   drawBackdrop({ top: '#f4fdff', bottom: '#bfe6ff' });
   ctx.save();
-  ctx.globalAlpha = 0.9;
-  for (let i = 0; i < 10; i++) {
-    const a = t * 0.25 + i * TAU / 10;
-    const x = 480 + Math.cos(a) * 250, y = 258 + Math.sin(a) * 128;
-    const kinds = ['flame', 'chip', 'drop', 'gear', 'wafer', 'bolt', 'star', 'box', 'chip', 'drop'];
-    drawMiniIcon(kinds[i], x, y, 13, Math.sin(t + i) * 0.15);
+  for (let i = 0; i < 12; i++) {
+    const a = t * 0.22 + i * TAU / 12;
+    if (Math.abs(Math.cos(a)) < 0.4) continue;
+    const x = 480 + Math.cos(a) * 262, y = 258 + Math.sin(a) * 90;
+    drawMiniIcon(STATIONS[i].icon, x, y, 11, Math.sin(t + i) * 0.12);
   }
   ctx.restore();
-  text('晶圓製造大作戰！', 480, 68, 47, '#ffffff', 'center', '900', INK, 11);
-  text('The Wafer Manufacturing Process', 480, 108, 18, '#2b5d8a', 'center', '700');
+  text('晶圓製造大作戰！', 480, 66, 47, '#ffffff', 'center', '900', INK, 11);
+  text('The Wafer Manufacturing Process', 480, 106, 18, '#2b5d8a', 'center', '700');
+  text('連續製程廚房・12 道工序一次跑完', 480, 132, 13, '#3f6b8d', 'center', '700');
   const wy = 246 + Math.sin(t * 2.1) * 7;
   ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = '#ffffff';
   ctx.beginPath(); ctx.arc(480, wy, 104 + Math.sin(t * 2.1) * 3, 0, TAU); ctx.fill(); ctx.restore();
@@ -671,639 +771,136 @@ function drawTitle() {
     drawStar(480 + Math.cos(a) * 108, wy + Math.sin(a) * 108, 7 + Math.sin(t * 3 + i) * 2, '#fff2a3', '#c58a00');
   }
   const hasProgress = store.scores.some((v) => v !== null);
-  button('start', 330, 356, 300, 60, hasProgress ? '繼續遊戲 ▶' : '開始遊戲 ▶', () => { Sfx.click(); goScene('MAP'); }, { color: 'yellow', size: 25, radius: 18 });
-  const doneCount = store.scores.filter((v) => v !== null).length;
+  button('start', 330, 356, 300, 60, hasProgress ? '繼續班表 ▶' : '開始遊戲 ▶', () => { Sfx.click(); goScene('MAP'); }, { color: 'yellow', size: 25, radius: 18 });
   text('歷史最佳綜合良率：' + (store.best > 0 ? store.best.toFixed(1) + '%' : '—'), 480, 448, 18, '#214a6b', 'center', '800');
-  text('已完成的關卡：' + doneCount + ' / 12', 480, 474, 15, '#3b6b8c', 'center', '700');
+  text('完成班次：' + store.scores.filter((v) => v !== null).length + ' / 3', 480, 474, 15, '#3b6b8c', 'center', '700');
   text('WASD / 方向鍵移動　·　E / Space 互動　·　M 靜音', 480, 510, 15, '#355d7a', 'center', '700');
   muteButton(902, 10);
 }
 
-/* ---------------- MAP ---------------- */
-const MAP_BANDS = [
-  { stage: 0, x: 38, y: 78, w: 884, h: 122, nodes: [[242, 139], [408, 139], [574, 139], [740, 139]] },
-  { stage: 1, x: 38, y: 206, w: 884, h: 142, nodes: [[218, 277], [340, 277], [462, 277], [584, 277], [706, 277], [828, 277]] },
-  { stage: 2, x: 38, y: 354, w: 884, h: 118, nodes: [[438, 414], [650, 414]] }
-];
-const MAP_POS = (() => {
-  const out = [];
-  MAP_BANDS.forEach((b) => b.nodes.forEach((p, j) => out.push({ x: p[0], y: p[1], stage: b.stage, local: j })));
-  return out;
-})();
-function mapNodeUnlocked(i) { return i < unlockedCount(); }
-
+/* ---------------- map ---------------- */
 function drawMap() {
   const t = sceneT;
   drawBackdrop({ top: '#effbff', bottom: '#c6e9fb' });
   button('home', 14, 12, 104, 34, '← 標題', () => { Sfx.click(); goScene('TITLE'); }, { color: 'white', size: 16, radius: 11 });
-  text('製程地圖', 480, 38, 30, '#ffffff', 'center', '900', INK, 8);
-  text('歷史最佳 ' + (store.best > 0 ? store.best.toFixed(1) + '%' : '—'), 738, 40, 15, '#2d6288', 'left', '800');
+  text('班次選擇', 480, 38, 30, '#ffffff', 'center', '900', INK, 8);
+  text('歷史最佳 ' + (store.best > 0 ? store.best.toFixed(1) + '%' : '—'), 730, 40, 15, '#2d6288', 'left', '800');
   muteButton(902, 10);
-
-  // bands
-  MAP_BANDS.forEach((b) => {
-    const st = STAGES[b.stage];
-    const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
-    g.addColorStop(0, st.bg); g.addColorStop(1, st.soft);
-    fillRR(b.x, b.y, b.w, b.h, 18, g, st.edge, 3);
-    fillRR(b.x + 10, b.y + 10, 150, b.h - 20, 13, 'rgba(255,255,255,.6)');
-    const names = st.name.split('・');
-    text(names[0], b.x + 86, b.y + b.h / 2 - 12, 17, st.deep, 'center', '900');
-    text(names[1] || '', b.x + 86, b.y + b.h / 2 + 12, 17, st.deep, 'center', '900');
-    text(['STEP 01–04', 'STEP 05–10', 'STEP 11–12'][b.stage], b.x + 86, b.y + b.h - 18, 11, st.deep, 'center', '700');
-  });
-
-  // connectors
-  ctx.save(); ctx.setLineDash([8, 7]); ctx.lineWidth = 3;
-  for (let i = 0; i < MAP_POS.length - 1; i++) {
-    const a = MAP_POS[i], b = MAP_POS[i + 1];
-    ctx.strokeStyle = STAGES[b.stage].edge + '99';
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-  }
-  ctx.restore();
+  text('夜班品質越好，綜合良率越高。每班都要把晶圓走完 12 道工序！', 480, 76, 13, '#3d6582', 'center', '700');
 
   const nextIdx = allDone() ? -1 : nextUnfinished();
-  const now = Date.now() / 1000;
-  MAP_POS.forEach((p, i) => {
-    const st = STAGES[p.stage];
-    const unlocked = mapNodeUnlocked(i);
+  SHIFTS.forEach((sh, i) => {
+    const c = MAP_CARDS[i];
+    const st = STAGES[sh.stage - 1];
+    const unlocked = i < unlockedCount();
     const done = store.scores[i] !== null;
     const isNext = i === nextIdx;
-    const pulse = isNext ? 1 + Math.sin(t * 5) * 0.06 : 1;
-    const r = 25 * pulse;
     if (isNext) {
-      ctx.save(); ctx.globalAlpha = 0.35 + Math.sin(t * 5) * 0.18;
-      ctx.fillStyle = st.edge; ctx.beginPath(); ctx.arc(p.x, p.y, 38 + Math.sin(t * 5) * 3, 0, TAU); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.globalAlpha = 0.3 + Math.sin(t * 5) * 0.12; ctx.fillStyle = st.edge;
+      fillRR(c.x - 8, c.y - 8, c.w + 16, c.h + 16, 26); ctx.restore();
     }
-    ctx.save(); ctx.globalAlpha = 0.2; ctx.fillStyle = INK;
-    ctx.beginPath(); ctx.ellipse(p.x, p.y + 24, 25, 8, 0, 0, TAU); ctx.fill(); ctx.restore();
-    const g = ctx.createLinearGradient(p.x, p.y - r, p.x, p.y + r);
-    g.addColorStop(0, unlocked ? '#ffffff' : '#eef1f5'); g.addColorStop(1, unlocked ? '#e4f3ff' : '#c9d2dd');
-    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fillStyle = g; ctx.fill();
-    ctx.lineWidth = 3.2; ctx.strokeStyle = unlocked ? st.edge : '#8f9bab'; ctx.stroke();
-    if (unlocked) {
-      ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = '23px ' + FONT; ctx.fillText(LEVELS[i].icon, p.x, p.y + 1); ctx.restore();
+    const g = ctx.createLinearGradient(0, c.y, 0, c.y + c.h);
+    g.addColorStop(0, unlocked ? '#ffffff' : '#eef2f6'); g.addColorStop(1, unlocked ? st.soft : '#d8e0e8');
+    fillRR(c.x, c.y, c.w, c.h, 22, g, unlocked ? st.edge : '#9aabba', 3);
+    fillRR(c.x, c.y, c.w, 78, 20, unlocked ? st.edge : '#aab7c5');
+    fillRR(c.x, c.y + 58, c.w, 20, 0, unlocked ? st.edge : '#aab7c5');
+    text(sh.icon, c.x + 42, c.y + 39, 30, '#ffffff', 'center', '900');
+    text('SHIFT ' + (i + 1), c.x + 76, c.y + 26, 12, '#ffffff', 'left', '900', st.deep, 3);
+    text(sh.name, c.x + 76, c.y + 50, 19, '#ffffff', 'left', '900', st.deep, 4);
+
+    if (!unlocked) {
+      drawLock(c.x + c.w / 2, c.y + 138, 42, true);
+      text('完成前一班才能解鎖', c.x + c.w / 2, c.y + 210, 13, '#708396', 'center', '700');
     } else {
-      drawLock(p.x, p.y - 2, 23, true);
+      text('目標：出貨 ' + sh.goal + ' 片晶片', c.x + c.w / 2, c.y + 116, 16, st.deep, 'center', '900');
+      text('時間 ' + sh.time + ' 秒　·　客人耐心 ' + sh.patience + ' 秒', c.x + c.w / 2, c.y + 144, 12, '#536b80', 'center', '700');
+      drawStarsRow(c.x + c.w / 2, c.y + 184, done ? starsOf(store.scores[i]) : 0, 17, 40);
+      text(done ? '最高 ' + fmtScore(store.scores[i]) + ' 分' : '尚未完成', c.x + c.w / 2, c.y + 222, 14, done ? st.deep : '#7b8ea1', 'center', '800');
+      if (!done) text('點擊卡片開始', c.x + c.w / 2, c.y + 252, 12, st.edge, 'center', '900');
     }
-    if (done) {
-      const ns = starsOf(store.scores[i]);
-      for (let k = 0; k < 3; k++) {
-        drawStar(p.x - 17 + k * 17, p.y - 37, 6.5, k < ns ? '#ffd83d' : 'rgba(255,255,255,.6)', k < ns ? '#b78200' : '#aeb9c6');
-      }
-      text(fmtScore(store.scores[i]) + '分', p.x, p.y + 37, 12, st.deep, 'center', '900');
-    } else {
-      text('STEP ' + pad2(i + 1), p.x, p.y + 37, 11, unlocked ? st.deep : '#7e8b9c', 'center', '800');
-    }
+    text('第 ' + (i + 1) + ' 班', c.x + c.w / 2, c.y + c.h - 18, 12, unlocked ? st.deep : '#8090a0', 'center', '800');
   });
 
   if (allDone()) {
-    button('final', 330, 486, 300, 44, '🏆 最終成績', () => { Sfx.click(); openFinal(); }, { color: 'green', size: 20, radius: 13 });
+    button('final', 330, 470, 300, 48, '🏆 最終成績', () => { Sfx.click(); openFinal(); }, { color: 'green', size: 20, radius: 14 });
   } else {
     const n = nextUnfinished();
-    button('next', 330, 486, 300, 44, '▶ 第 ' + (n + 1) + ' 步', () => { Sfx.click(); startBriefing(n); }, { color: 'yellow', size: 20, radius: 13 });
+    button('next', 330, 470, 300, 48, '▶ 開始第 ' + (n + 1) + ' 班', () => { Sfx.click(); startBriefing(n); }, { color: 'yellow', size: 20, radius: 14 });
   }
-  text('點擊已解鎖的關卡即可重玩', 760, 508, 13, '#35617f', 'center', '700');
+  text('每一班都是同一個連續廚房，12 個工作站依序完成', 480, 532, 11, '#4b6b84', 'center', '600');
 }
-
 function mapHit(x, y) {
-  for (let i = 0; i < MAP_POS.length; i++) {
-    const p = MAP_POS[i];
-    if (dist(x, y, p.x, p.y) <= 32) {
-      if (mapNodeUnlocked(i)) { Sfx.click(); startBriefing(i); }
-      else { Sfx.bad(); FX.shakeIt(3); }
+  for (let i = 0; i < 3; i++) {
+    const c = MAP_CARDS[i];
+    if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) {
+      if (i < unlockedCount()) { Sfx.click(); startBriefing(i); }
+      else { Sfx.bad(); FX.shakeIt(3); FX.text(x, y, '先完成前一班！', '#ffd0c0', 16); }
       return true;
     }
   }
   return false;
 }
 
-/* ---------------- BRIEFING ---------------- */
+/* ---------------- briefing ---------------- */
 function drawBriefing() {
-  const lv = LEVELS[selectedIdx];
-  const st = STAGES[lv.stage - 1];
+  const sh = SHIFTS[selectedShift];
+  const st = STAGES[sh.stage - 1];
   drawBackdrop({ top: '#f7fdff', bottom: st.bg });
-  button('home', 14, 12, 104, 34, '← 地圖', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
+  button('home', 14, 12, 104, 34, '← 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
   muteButton(902, 10);
 
   card(38, 54, 884, 420, '#ffffff', INK, 20);
   fillRR(38, 54, 884, 76, 20, st.edge, INK, 3);
-  fillRR(38, 100, 884, 30, 0, st.edge);
-  text('STEP ' + pad2(selectedIdx + 1), 68, 92, 16, '#ffffff', 'left', '900', st.deep, 4);
-  text(lv.name, 176, 92, 29, '#ffffff', 'left', '900', st.deep, 6);
-  text(lv.real + ' · ' + lv.en, 900, 92, 13, '#ffffff', 'right', '700', st.deep, 3);
+  fillRR(38, 105, 884, 25, 0, st.edge);
+  text('SHIFT ' + (selectedShift + 1), 68, 92, 16, '#ffffff', 'left', '900', st.deep, 4);
+  text(sh.name, 190, 92, 30, '#ffffff', 'left', '900', st.deep, 6);
+  text(st.name, 900, 92, 14, '#ffffff', 'right', '700', st.deep, 3);
 
-  fillRR(62, 148, 244, 240, 16, st.soft, st.edge, 2);
-  drawMiniIcon(lv.mini, 184, 226, 42, Math.sin(sceneT * 1.5) * 0.08);
-  text(st.name.split('・')[0], 184, 296, 15, st.deep, 'center', '900');
-  text('歷史最佳', 184, 334, 12, '#6b7c8f', 'center', '700');
-  text(store.scores[selectedIdx] !== null ? fmtScore(store.scores[selectedIdx]) + ' 分' : '尚未挑戰', 184, 356, 20, st.deep, 'center', '900');
+  fillRR(62, 148, 250, 248, 16, st.soft, st.edge, 2);
+  drawMiniIcon(STATIONS[sh.stage === 1 ? 1 : sh.stage === 2 ? 6 : 11].icon, 187, 210, 36, Math.sin(sceneT * 1.4) * 0.06);
+  text('本班目標', 187, 270, 12, '#60758a', 'center', '700');
+  text('出貨 ' + sh.goal + ' 片晶片', 187, 298, 24, st.deep, 'center', '900');
+  text('時間 ' + sh.time + ' 秒', 187, 330, 14, '#405a70', 'center', '800');
+  text('客人耐心 ' + sh.patience + ' 秒', 187, 352, 13, '#405a70', 'center', '700');
+  const best = store.scores[selectedShift];
+  text(best !== null ? '最高 ' + fmtScore(best) + ' 分' : '尚未挑戰', 187, 380, 12, '#6b7f92', 'center', '700');
 
-  text('任務目標', 330, 167, 17, st.deep, 'left', '900');
-  fillRR(322, 157, 4, 22, 2, st.edge);
-  wrapText(lv.goal, 332, 192, 560, 17, 26, INK, '600');
+  text('任務說明', 340, 165, 17, st.deep, 'left', '900');
+  fillRR(332, 155, 4, 22, 2, st.edge);
+  wrapText(sh.desc, 344, 188, 546, 16, 25, INK, '600');
+  text('操作方式', 340, 238, 17, st.deep, 'left', '900');
+  fillRR(332, 228, 4, 22, 2, st.edge);
+  wrapText('WASD／方向鍵移動，走到工作站按 E／Space 或直接點擊。手上會拿著晶圓，依 STEP 1→12 加工，最後到出貨台交給客人。', 344, 262, 546, 14, 22, '#41566d', '600');
+  text('製程重點', 340, 322, 17, st.deep, 'left', '900');
+  fillRR(332, 312, 4, 22, 2, st.edge);
+  wrapText(sh.focus, 344, 346, 546, 13, 20, '#526a80', '600');
 
-  text('怎麼玩', 330, 264, 17, st.deep, 'left', '900');
-  fillRR(322, 254, 4, 22, 2, st.edge);
-  wrapText(lv.how, 332, 289, 560, 15, 23, '#41556d', '600');
-
-  button('know', 330, 374, 260, 36, briefOpen ? '📘 收起製程小知識' : '📘 展開製程小知識', () => { Sfx.click(); briefOpen = !briefOpen; }, { color: 'white', size: 15, radius: 11 });
-  if (briefOpen) {
-    fillRR(610, 330, 286, 128, 14, st.soft, st.edge, 2);
-    wrapText(lv.knowledge, 626, 344, 254, 13, 20, '#35506b', '600');
-  } else {
-    text('真實製程知識藏在這裡，不影響操作。', 618, 392, 12, '#71849a', 'left', '600');
-  }
-
-  button('toMap', 278, 486, 168, 40, '◀ 地圖', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
-  button('go', 494, 482, 226, 46, '開始！ ▶', () => { Sfx.click(); startLevel(selectedIdx); }, { color: 'yellow', size: 22, radius: 14 });
-  text('按 Enter 也可以開始', 790, 506, 11, '#4e6d86', 'center', '600');
-}
-
-/* ---------------- RESULT ---------------- */
-function updateResult(dt) {
-  if (!result) return;
-  result.t += dt;
-  const target = result.score;
-  result.shown = target * Math.min(1, result.t / 1.15);
-  if (result.stars > 0) {
-    for (let i = 0; i < result.stars; i++) {
-      const at = 0.62 + i * 0.22;
-      if (result.t >= at && result.sfxStar < i) {
-        result.sfxStar = i; Sfx.star(i); FX.stars(480 - 80 + i * 80, 272, '#ffd93d');
-      }
-    }
-  }
-  if (!result.confetti && result.stars === 3 && result.t > 1.1) {
-    result.confetti = true;
-    for (let i = 0; i < 4; i++) FX.burst(rand(280, 680), rand(120, 300), ['#ffd93d', '#7fe0a0', '#7fd4ff', '#ff9db0'], 18, 220, 'star');
-  }
-}
-function drawResult() {
-  if (!result) { backToMap(); return; }
-  const lv = LEVELS[result.idx];
-  const st = STAGES[lv.stage - 1];
-  drawBackdrop({ top: '#f8feff', bottom: st.bg });
-  FX.drawWorld();
-  card(226, 38, 508, 432, '#ffffff', INK, 22);
-  fillRR(226, 38, 508, 74, 22, st.edge, INK, 3);
-  fillRR(226, 88, 508, 24, 0, st.edge);
-  text('完成！', 250, 74, 15, '#ffffff', 'left', '800', st.deep, 3);
-  text('STEP ' + pad2(result.idx + 1) + ' · ' + lv.name, 480, 74, 22, '#ffffff', 'center', '900', st.deep, 5);
-  muteButton(902, 10);
-
-  text('本關分數', 480, 132, 14, '#64778c', 'center', '800');
-  text(String(Math.round(result.shown)), 480, 188, 66, st.deep, 'center', '900');
-  const sc = clamp(result.shown / 100, 0, 1);
-  fillRR(310, 228, 340, 10, 5, '#e4ebf3');
-  fillRR(310, 228, 340 * sc, 10, 5, st.edge);
-
-  const visStars = result.t > 0.55 ? Math.min(result.stars, Math.floor((result.t - 0.55) / 0.22) + 1) : 0;
-  for (let i = 0; i < 3; i++) {
-    const on = i < result.stars && i < visStars;
-    const sc2 = on ? 1 + Math.sin(Math.min(1, (result.t - (0.55 + i * 0.22)) / 0.22) * Math.PI) * 0.18 : 1;
-    drawStar(480 + (i - 1) * 82, 282, 31 * sc2, on ? '#ffd83d' : '#e7edf3', on ? '#b78200' : '#b6c3d1');
-  }
-  text(result.t > 1.15 ? result.verdict : '計分中……', 480, 337, 19, result.t > 1.15 ? INK : '#8497aa', 'center', '900');
-  const best = store.scores[result.idx];
-  text('歷史最佳：' + (best == null ? '—' : fmtScore(best) + ' 分'), 480, 372, 15, '#4e6a84', 'center', '800');
-  if (result.bonus > 0) text('Combo 加分 +' + result.bonus, 480, 396, 13, '#8a6400', 'center', '800');
-  if (result.newRecord && result.t > 1.2) {
-    ctx.save(); ctx.translate(606, 372); ctx.rotate(-0.1);
-    fillRR(-48, -16, 96, 32, 10, '#ffd84a', INK, 2.5);
-    text('NEW RECORD', 0, 1, 13, INK, 'center', '900');
-    ctx.restore();
-  }
-
-  button('retry', 140, 486, 178, 44, '↻ 重試', () => { Sfx.click(); startLevel(result.idx); }, { color: 'white', size: 18, radius: 13 });
-  button('map', 348, 486, 156, 44, '地圖', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 18, radius: 13 });
-  button('next', 534, 482, 226, 48, '下一步 ▶', () => { Sfx.click(); resultNext(); }, { color: 'yellow', size: 20, radius: 14 });
-  text('Enter 前往下一步', 720, 474, 10, '#4e6d86', 'center', '600');
-}
-function resultNext() {
-  if (!result) { backToMap(); return; }
-  if (result.idx >= 11) {
-    if (allDone()) openFinal(); else backToMap();
-  } else startLevel(result.idx + 1);
-}
-
-/* ---------------- FINAL ---------------- */
-function openFinal() {
-  if (!allDone()) { backToMap(); return; }
-  const avg = composite();
-  let newBest = false;
-  if (avg > store.best + 0.0001) { store.best = avg; newBest = true; saveStore(); }
-  finalData = { avg, newBest, best: store.best, confirm: false, t: 0 };
-  goScene('FINAL');
-  Sfx.finalTune();
-}
-function drawFinalWafer(cx, cy, r, ratio) {
-  drawWafer(cx, cy, r, { dies: false, bg: '#eafaf0', rot: 0 });
-  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r * 0.93, 0, TAU); ctx.clip();
-  const n = 13, span = r * 1.72, step = span / n;
-  let inside = 0;
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const px = cx - span / 2 + i * step, py = cy - span / 2 + j * step;
-      if (Math.hypot(px + step / 2 - cx, py + step / 2 - cy) <= r * 0.94) inside++;
-    }
-  }
-  const good = Math.round(inside * clamp(ratio, 0, 1));
-  let count = 0;
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const px = cx - span / 2 + i * step, py = cy - span / 2 + j * step;
-      if (Math.hypot(px + step / 2 - cx, py + step / 2 - cy) > r * 0.94) continue;
-      const isGood = count < good; count++;
-      ctx.fillStyle = isGood ? '#54c96f' : '#e46a63';
-      ctx.globalAlpha = 0.87;
-      fillRR(px + 1, py + 1, step - 2, step - 2, 2, ctx.fillStyle);
-      ctx.globalAlpha = 0.35; ctx.strokeStyle = '#2b3a55'; ctx.lineWidth = 1;
-      ctx.strokeRect(px + 1, py + 1, step - 2, step - 2);
-    }
-  }
-  ctx.restore();
-  ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.lineWidth = 4; ctx.strokeStyle = '#65788f'; ctx.stroke();
-  drawFace(cx, cy, r * 0.32, ratio >= 0.6 ? 'happy' : 'sad');
-}
-function drawFinal() {
-  drawBackdrop({ top: '#f5fff7', bottom: '#bfe9c9' });
-  text('🏆 最終成績', 480, 40, 30, '#ffffff', 'center', '900', '#17692c', 8);
-  button('home', 14, 12, 104, 34, '← 地圖', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
-  muteButton(902, 10);
-  if (!finalData || !allDone()) {
-    card(280, 170, 400, 180, '#fff', INK, 18);
-    text('尚未完成全部 12 關', 480, 230, 24, INK, 'center', '900');
-    text('先回到地圖，把剩下的關卡完成吧！', 480, 272, 16, '#546b82', 'center', '700');
-    button('map', 390, 300, 180, 42, '◀ 回地圖', () => { Sfx.click(); backToMap(); }, { color: 'yellow', size: 17 });
-    return;
-  }
-  const avg = finalData.avg;
-  const grade = gradeOf(avg);
-  const values = store.scores;
-  const totalStars = values.reduce((a, b) => a + starsOf(b), 0);
-
-  card(38, 74, 408, 392, '#ffffff', INK, 20);
-  card(460, 74, 462, 392, '#ffffff', INK, 20);
-  text('綜合良率', 72, 108, 15, '#5c738a', 'left', '800');
-  text(avg.toFixed(1) + '%', 72, 156, 46, '#17692c', 'left', '900');
-  const gradeColors = { S: '#ffcf3d', A: '#63d98a', B: '#5eb8f0', C: '#f0a95e', D: '#e46a63' };
-  fillRR(364, 96, 56, 56, 15, gradeColors[grade], INK, 3);
-  text(grade, 392, 124, 32, '#ffffff', 'center', '900', 'rgba(43,58,85,.55)', 3);
-  drawFinalWafer(240, 302, 106, avg / 100);
-  text('★ ' + totalStars + ' / 36 顆星', 240, 432, 17, '#3f5d48', 'center', '900');
-  text('晶粒綠色＝良品　紅色＝不良品', 240, 454, 11, '#70857a', 'center', '600');
-
-  text('12 關卡成績', 492, 104, 16, '#41586f', 'left', '900');
-  const stageAvgs = [0, 1, 2].map((si) => {
-    const vv = values.filter((v, i) => LEVELS[i].stage === si + 1);
-    return vv.length ? vv.reduce((a, b) => a + b, 0) / vv.length : 0;
-  });
-  ['階段一', '階段二', '階段三'].forEach((nm, i) => {
-    const px = 492 + i * 134;
-    fillRR(px, 120, 126, 25, 8, STAGES[i].bg, STAGES[i].edge, 1.5);
-    text(nm + ' 平均 ' + stageAvgs[i].toFixed(1), px + 63, 133, 10, STAGES[i].deep, 'center', '800');
-  });
-  const baseY = 390, maxH = 222;
+  // process strip
+  const stripY = 404;
   for (let i = 0; i < 12; i++) {
-    const x = 508 + i * 33;
-    const v = clamp(values[i] || 0, 0, 100);
-    const h = maxH * v / 100;
-    const st = STAGES[LEVELS[i].stage - 1];
-    fillRR(x, baseY - maxH, 23, maxH, 5, 'rgba(43,58,85,.08)');
-    fillRR(x, baseY - h, 23, Math.max(3, h), 5, st.edge);
-    text(String(Math.round(v)), x + 11.5, baseY - h - 12, 11, st.deep, 'center', '900');
-    text(String(i + 1), x + 11.5, baseY + 16, 10, '#5f7488', 'center', '800');
-    const sn = starsOf(v);
-    text('★'.repeat(sn) || '·', x + 11.5, baseY + 29, 8, sn > 0 ? '#c58a00' : '#aab8c6', 'center', '900');
+    const x = 344 + i * 45;
+    ctx.beginPath(); ctx.arc(x, stripY, 11, 0, TAU);
+    ctx.fillStyle = STAGES[STATIONS[i].stage - 1].bg; ctx.fill();
+    ctx.strokeStyle = STAGES[STATIONS[i].stage - 1].edge; ctx.lineWidth = 2; ctx.stroke();
+    text(String(i + 1), x, stripY, 9, INK, 'center', '900');
   }
-  ctx.strokeStyle = '#9aabbd'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(498, baseY + 0.5); ctx.lineTo(906, baseY + 0.5); ctx.stroke();
-  wrapText(verdictOf(avg), 492, 430, 400, 14, 18, '#2b3a55', '700');
-  text('歷史最佳綜合良率：' + finalData.best.toFixed(1) + '%' + (finalData.newBest ? '　新紀錄！' : ''), 492, 456, 11, '#4f6a53', 'left', '800');
+  text('原料', 310, stripY, 9, '#5d7187', 'center', '800');
+  text('出貨', 344 + 12 * 45, stripY, 9, '#5d7187', 'center', '800');
 
-  button('map', 236, 490, 170, 40, '◀ 地圖', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
-  const label = finalData.confirm ? '⚠ 再按一次清除本輪' : '↻ 重新開始一輪';
-  button('restart', 434, 484, 300, 48, label, () => {
-    if (!finalData.confirm) { finalData.confirm = true; Sfx.warn(); return; }
-    Sfx.click();
-    store.scores = new Array(12).fill(null);
-    saveStore();
-    result = null; finalData = null;
-    goScene('MAP');
-  }, { color: finalData.confirm ? 'red' : 'green', size: 18, radius: 14 });
+  text('小提示：品質 70 以上會累積 Combo，太差會中斷。訂單耐心會一直倒數！', 480, 444, 12, '#5a7287', 'center', '700');
+
+  button('toMap', 278, 486, 168, 40, '◀ 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
+  button('go', 494, 482, 226, 46, '開工！ ▶', () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
+  text('按 Enter 也可以開工', 790, 506, 11, '#4e6d86', 'center', '600');
 }
 
-/* ---------------- KITCHEN / PLAY HUD ---------------- */
-function ellipsis(s, maxW, size, weight) {
-  ctx.save(); ctx.font = (weight || '700') + ' ' + size + 'px ' + FONT;
-  if (ctx.measureText(s).width <= maxW) { ctx.restore(); return s; }
-  let out = s;
-  while (out.length > 1 && ctx.measureText(out + '…').width > maxW) out = out.slice(0, -1);
-  ctx.restore(); return out + '…';
-}
+/* ================================================================
+   連續廚房班次
+   ================================================================ */
+const APANEL = { x: 236, y: 124, w: 488, h: 326 };
+const AINNER = { x: 264, y: 188, w: 432, h: 196 };
+const ORDER_NAMES = ['手機晶片', 'AI 晶片', '車用晶片', '記憶體', '感測晶片', '電源晶片'];
 
-function drawGameHUD() {
-  const lv = LEVELS[curIdx];
-  const st = STAGES[lv.stage - 1];
-  ctx.save();
-  ctx.fillStyle = 'rgba(255,255,255,.93)'; ctx.fillRect(0, 0, W, 72);
-  ctx.fillStyle = st.accent; ctx.fillRect(0, 0, 9, 72);
-  ctx.fillStyle = 'rgba(43,58,85,.16)'; ctx.fillRect(0, 71, W, 2);
-  text('STEP ' + pad2(curIdx + 1) + ' · ' + lv.name, 20, 22, 20, INK, 'left', '900');
-  text(ellipsis(lv.goal, 508, 12, '700'), 20, 49, 12, '#516980', 'left', '700');
-  let hud = play.phase === 'working' ? '設備啟動中…' : '前往工作站';
-  if (play.phase !== 'working' && play.level && play.level.hud) hud = String(play.level.hud);
-  text(ellipsis(hud, 138, 12, '900'), 520, 49, 12, st.deep, 'left', '900');
-  if (combo >= 2) {
-    const on = Math.sin(sceneT * 8) * 2;
-    fillRR(532, 9 + on, Math.max(78, 46 + String(combo).length * 9), 23, 8, 'rgba(255,206,64,.95)', '#b78200', 2);
-    text('COMBO ×' + combo, 532 + Math.max(78, 46 + String(combo).length * 9) / 2, 21 + on, 12, INK, 'center', '900');
-  }
-  const time = play.level ? play.level.time : null;
-  if (time !== null && time !== undefined) {
-    const tmax = play.level.timeMax || 1;
-    const urgent = time <= 5;
-    text('剩餘時間', 664, 20, 11, '#5b7186', 'left', '800');
-    text(Math.ceil(Math.max(0, time)) + 's', 880, 31, 25, urgent ? '#d64545' : INK, 'right', '900');
-    fillRR(664, 53, 216, 9, 4, '#dfe7f0');
-    fillRR(664, 53, 216 * clamp(time / tmax, 0, 1), 9, 4, urgent ? '#e85252' : st.accent);
-    if (urgent) text('急！', 902, 55, 11, '#d64545', 'center', '900');
-  } else {
-    text('任務進行中', 880, 40, 14, st.deep, 'right', '800');
-  }
-  muteButton(902, 13);
-  ctx.restore();
-}
-
-function drawCounter(x, y, w, h, icon, label) {
-  ctx.save(); ctx.globalAlpha = 0.72;
-  fillRR(x, y, w, h, 14, 'rgba(255,255,255,.75)', '#8ea6bd', 2);
-  drawMiniIcon(icon, x + w / 2, y + h / 2 - 7, 16, 0);
-  text(label, x + w / 2, y + h - 15, 10, '#526b80', 'center', '800');
-  ctx.restore();
-}
-
-function drawKitchen() {
-  const lv = LEVELS[curIdx];
-  const st = STAGES[lv.stage - 1];
-  const g = ctx.createLinearGradient(0, 72, 0, H);
-  g.addColorStop(0, st.soft); g.addColorStop(1, st.bg);
-  ctx.fillStyle = g; ctx.fillRect(0, 72, W, H - 72);
-  ctx.save(); ctx.globalAlpha = 0.18; ctx.strokeStyle = st.edge; ctx.lineWidth = 1;
-  for (let x = 30; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 72); ctx.lineTo(x, H); ctx.stroke(); }
-  for (let y = 92; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  ctx.restore();
-  // walls / decorations
-  fillRR(0, 72, W, 12, 0, st.edge);
-  drawCounter(58, 110, 148, 84, 'flame', '熔爐');
-  drawCounter(754, 110, 148, 84, 'gear', '拋光機');
-  drawCounter(58, 382, 148, 84, 'drop', '塗佈機');
-  drawCounter(754, 382, 148, 84, 'chip', '測試台');
-  drawCounter(300, 100, 110, 54, 'wafer', '清洗槽');
-  drawCounter(550, 100, 110, 54, 'bolt', '曝光機');
-
-  const sx = play.station.x, sy = play.station.y;
-  const near = dist(play.chef.x, play.chef.y, 480, 330) < 82;
-  // floor ring
-  ctx.save(); ctx.globalAlpha = 0.28 + Math.sin(sceneT * 3) * 0.08;
-  ctx.strokeStyle = st.edge; ctx.lineWidth = 4; ctx.setLineDash([10, 8]);
-  ctx.beginPath(); ctx.ellipse(480, 346, 112, 40, 0, 0, TAU); ctx.stroke(); ctx.restore();
-  // station
-  ctx.save(); ctx.globalAlpha = 0.22; ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.ellipse(sx, sy + 82, 102, 20, 0, 0, TAU); ctx.fill(); ctx.restore();
-  const sg = ctx.createLinearGradient(0, sy - 68, 0, sy + 68);
-  sg.addColorStop(0, '#ffffff'); sg.addColorStop(1, st.soft);
-  fillRR(sx - 100, sy - 68, 200, 142, 24, sg, INK, 4);
-  fillRR(sx - 84, sy - 52, 168, 76, 16, st.bg, st.edge, 3);
-  drawMiniIcon(lv.mini, sx, sy - 14, 27, Math.sin(sceneT * 2) * 0.06);
-  text(lv.name, sx, sy + 46, 17, INK, 'center', '900');
-  text(lv.real, sx, sy + 64, 10, st.deep, 'center', '700');
-  // legs
-  fillRR(sx - 78, sy + 72, 24, 20, 5, '#c7d5e4', INK, 2);
-  fillRR(sx + 54, sy + 72, 24, 20, 5, '#c7d5e4', INK, 2);
-
-  const bob = Math.sin(sceneT * 4) * 7;
-  ctx.save(); ctx.globalAlpha = 0.9;
-  text('▼', sx, sy - 86 + bob, 26, st.edge, 'center', '900', '#ffffff', 5);
-  ctx.restore();
-
-  drawChef(play.chef.x, play.chef.y, {
-    t: sceneT, walk: play.chef.walk, moving: play.chef.moving,
-    dir: play.chef.dir, mood: play.chef.mood, working: play.chef.working
-  });
-
-  if (near) {
-    const bw = 250;
-    fillRR(480 - bw / 2, 438, bw, 38, 14, 'rgba(255,255,255,.95)', INK, 2.5);
-    text('按 E / Space 或點擊工作站開始', 480, 457, 14, INK, 'center', '900');
-  } else {
-    fillRR(270, 492, 420, 32, 12, 'rgba(255,255,255,.7)');
-    text('用 WASD / 方向鍵走到發光的工作站，或直接點擊它', 480, 508, 12, '#415d75', 'center', '700');
-  }
-}
-
-function drawPrep() {
-  ctx.save();
-  ctx.fillStyle = 'rgba(15,32,54,.45)'; ctx.fillRect(0, 0, W, H);
-  const n = Math.ceil((play.prepT - 0.55) / 0.6);
-  const label = n >= 3 ? '3' : n === 2 ? '2' : n === 1 ? '1' : '開始！';
-  text('準備……', 480, 208, 30, '#ffffff', 'center', '900', INK, 7);
-  const s = 1 + Math.sin(sceneT * 7) * 0.05;
-  ctx.save(); ctx.translate(480, 292); ctx.scale(s, s);
-  text(label, 0, 0, 84, '#ffe16b', 'center', '900', INK, 12);
-  ctx.restore();
-  text(LEVELS[curIdx].how, 480, 382, 15, '#ffffff', 'center', '700', INK, 4);
-  ctx.restore();
-}
-
-function togglePause() {
-  if (!play) return;
-  play.paused = !play.paused;
-  if (play.paused) Sfx.click(); else Sfx.click();
-}
-function drawPause() {
-  ctx.save(); ctx.fillStyle = 'rgba(15,32,54,.6)'; ctx.fillRect(0, 0, W, H);
-  card(318, 128, 324, 276, '#ffffff', INK, 20);
-  text('暫停中', 480, 172, 28, INK, 'center', '900');
-  text('晶片廚房暫時休息一下', 480, 204, 13, '#5b7186', 'center', '600');
-  button('resume', 368, 230, 224, 44, '繼續做晶片 ▶', () => { Sfx.click(); play.paused = false; }, { color: 'yellow', size: 18, radius: 13 });
-  button('pmap', 368, 286, 224, 40, '◀ 回到地圖', () => { Sfx.click(); play = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
-  muteButton(368, 340);
-  text('音效開關', 414, 360, 12, '#5b7186', 'left', '700');
-  text('按 Esc 繼續', 480, 384, 11, '#7b8ea0', 'center', '600');
-  ctx.restore();
-}
-
-function startLevel(i, testMode) {
-  curIdx = clamp(i, 0, 11);
-  combo = 0; maxCombo = 0;
-  FX.reset();
-  play = {
-    idx: curIdx, phase: 'prep', prepT: testMode ? 0.01 : 2.4,
-    chef: { x: 480, y: 468, tx: 480, ty: 468, walk: 0, moving: false, dir: { x: 0, y: 1 }, mood: 'happy', working: false },
-    level: null, paused: false, overT: 0, safety: 0, finished: false, test: !!testMode,
-    station: { x: 480, y: 252 }
-  };
-  keys = {};
-  goScene('PLAY');
-  if (testMode) { play.phase = 'walk'; play.prepT = 0; }
-}
-function enterStation() {
-  if (!play || play.phase !== 'walk') return;
-  play.phase = 'working';
-  play.workT = 0.7;
-  try {
-    play.level = LEVELS[curIdx].create();
-  } catch (e) {
-    console.error('level create failed', e);
-    play.level = { time: 1, over: true, hud: '', update() {}, draw() {}, score: () => 0 };
-  }
-  play.safety = 0;
-  play.chef.mood = 'work';
-  play.chef.working = true;
-  play.level.timeMax = play.level.time != null ? play.level.time : null;
-  FX.text(480, 208, '啟動設備！', '#ffe16b', 24);
-  FX.burst(480, 318, ['#ffe16b', '#ffffff', '#8fd9ff'], 14, 130, 'spark');
-  Sfx.good();
-}
-function updateChef(dt) {
-  const c = play.chef;
-  let vx = 0, vy = 0;
-  if (keys['w'] || keys['W'] || keys['ArrowUp']) vy -= 1;
-  if (keys['s'] || keys['S'] || keys['ArrowDown']) vy += 1;
-  if (keys['a'] || keys['A'] || keys['ArrowLeft']) vx -= 1;
-  if (keys['d'] || keys['D'] || keys['ArrowRight']) vx += 1;
-  let moving = false;
-  if (vx || vy) {
-    const len = Math.hypot(vx, vy) || 1;
-    vx /= len; vy /= len;
-    c.tx = c.x; c.ty = c.y;
-    c.x += vx * 250 * dt; c.y += vy * 250 * dt;
-    c.dir = { x: vx, y: vy }; moving = true;
-  } else {
-    const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
-    if (d > 3) {
-      const sp = Math.min(d, 280 * dt);
-      c.x += dx / d * sp; c.y += dy / d * sp;
-      c.dir = { x: dx / d, y: dy / d }; moving = true;
-    }
-  }
-  c.x = clamp(c.x, 68, W - 68); c.y = clamp(c.y, 128, 505);
-  c.moving = moving;
-  if (moving) c.walk += dt * 1.6; else c.walk *= 0.9;
-  c.mood = 'happy';
-  if (dist(c.x, c.y, 480, 330) < 80) {
-    c.tx = 480; c.ty = 340;
-    enterStation();
-  }
-}
-function finishAttempt() {
-  if (!play || play.finished) return;
-  play.finished = true;
-  let raw = 0;
-  try { raw = Number(play.level.score()); } catch (e) { raw = 0; }
-  if (!isFinite(raw)) raw = 0;
-  raw = clamp(raw, 0, 100);
-  const bonus = Math.min(6, Math.floor(maxCombo * 0.5));
-  const score = clamp(Math.round(raw + bonus), 0, 100);
-  const prev = store.scores[curIdx];
-  const record = prev === null || score > prev;
-  if (record) store.scores[curIdx] = score;
-  const avg = composite();
-  if (avg !== null && avg > store.best) store.best = avg;
-  saveStore();
-  result = {
-    idx: curIdx, raw, bonus, score, prevBest: prev, newRecord: record,
-    stars: starsOf(score), shown: 0, t: 0, sfxStar: -1, verdict: verdictOf(score), confetti: false
-  };
-  goScene('RESULT');
-  Sfx.win();
-  if (score >= 85) FX.flash('255,245,190');
-}
-function updatePlay(dt) {
-  if (!play) { backToMap(); return; }
-  if (play.paused) return;
-  if (play.phase === 'prep') {
-    play.prepT -= dt;
-    if (play.prepT <= 0) {
-      play.phase = 'walk';
-      FX.text(480, 200, '開始！', '#ffe16b', 34);
-      Sfx.good();
-    }
-    return;
-  }
-  if (play.phase === 'walk') { updateChef(dt); return; }
-  if (play.phase === 'working') {
-    play.workT -= dt;
-    play.chef.working = true;
-    if (Math.random() < 0.35) FX.burst(480 + rand(-50, 50), 310 + rand(-20, 30), ['#ffe16b', '#ffffff', '#8fd9ff'], 2, 80, 'spark');
-    if (play.workT <= 0) {
-      play.phase = 'game';
-      play.chef.working = false;
-      if (play.level && play.level.time != null) play.level.timeMax = play.level.time;
-      FX.text(480, 218, '開始！', '#ffe16b', 32);
-      Sfx.good();
-    }
-    return;
-  }
-  const lv = play.level;
-  if (!lv) { finishAttempt(); return; }
-  if (!lv.over) {
-    if (lv.time !== null && lv.time !== undefined) {
-      if (play.prevTime == null) play.prevTime = 99;
-      lv.time = Math.max(0, lv.time - dt);
-      if (lv.time <= 5 && play.prevTime > 5) { Sfx.warn(); FX.text(480, 100, '剩 5 秒！', '#ffb060', 18); }
-      else if (lv.time <= 3 && play.prevTime > 3) { Sfx.warn(); FX.text(480, 100, '剩 3 秒！', '#ff9a7a', 18); }
-      play.prevTime = lv.time;
-      if (lv.time <= 0) {
-        if (typeof lv.onTimeout === 'function') lv.onTimeout();
-        else lv.over = true;
-      }
-    }
-    play.safety += dt;
-    try { lv.update(dt); } catch (e) { console.error('level update failed', e); lv.over = true; }
-    if (play.safety > 120 && !lv.over) lv.over = true;
-    if (lv.over) play.overT = 0;
-  } else {
-    play.overT += dt;
-    if (play.overT >= 0.85) finishAttempt();
-  }
-}
-function drawPlay() {
-  if (!play) { backToMap(); return; }
-  if (play.phase === 'prep' || play.phase === 'walk' || play.phase === 'working') {
-    drawKitchen();
-    FX.drawWorld();
-  } else {
-    const st = STAGES[LEVELS[curIdx].stage - 1];
-    const g = ctx.createLinearGradient(0, 72, 0, H);
-    g.addColorStop(0, st.soft); g.addColorStop(1, st.bg);
-    ctx.fillStyle = g; ctx.fillRect(0, 72, W, H - 72);
-    ctx.save(); ctx.globalAlpha = 0.12; ctx.strokeStyle = st.edge; ctx.lineWidth = 1;
-    for (let x = 0; x < W; x += 54) { ctx.beginPath(); ctx.moveTo(x, 72); ctx.lineTo(x, H); ctx.stroke(); }
-    for (let y = 72; y < H; y += 54) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-    ctx.restore();
-    try { if (play.level && play.level.draw) play.level.draw(); } catch (e) { console.error('level draw failed', e); }
-    FX.drawWorld();
-    if (play.level && play.level.over) {
-      ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(0, 72, W, H - 72);
-      const s = 1 + Math.sin(sceneT * 8) * 0.04;
-      ctx.translate(480, 270); ctx.scale(s, s);
-      text('完成！', 0, 0, 54, '#2f8f52', 'center', '900', '#ffffff', 9);
-      ctx.restore();
-    }
-  }
-  drawGameHUD();
-  if (play.phase === 'prep') drawPrep();
-  if (play.paused) {
-    BTNS.length = 0;
-    drawPause();
-  }
-}
-
-/* ---------------- shared combo helpers ---------------- */
 function addCombo() {
   combo++;
   if (combo > maxCombo) maxCombo = combo;
@@ -1313,1725 +910,1576 @@ function addCombo() {
   else if (combo > 8 && combo % 5 === 0) { FX.combo('COMBO ×' + combo + '！'); Sfx.combo(combo); }
 }
 function breakCombo() {
-  if (combo >= 3) FX.text(480, 120, 'COMBO 中斷', '#ff9a9a', 16);
+  if (combo >= 3) FX.text(480, 144, 'COMBO 中斷', '#ff9a9a', 16);
   combo = 0;
 }
+function say(msg, color) {
+  if (!shift) return;
+  shift.msg = msg;
+  shift.msgT = 2.2;
+  shift.msgColor = color || '#ffffff';
+}
 
-/* ---------------- STEP 01 沙子大掃除 ---------------- */
-function G_purify() {
-  const o = { time: 20, over: false, hud: '雜質 0/24' };
-  const px = 480, py = 322, PR = 182;
-  const imp = [];
-  const colors = ['#6b4a2f', '#89919d', '#c74b4b'];
-  for (let i = 0; i < 24; i++) {
-    const a = rand(0, TAU), rr = Math.sqrt(Math.random()) * PR * 0.78;
-    imp.push({
-      x: px + Math.cos(a) * rr, y: py + Math.sin(a) * rr * 0.82,
-      a: rand(0, TAU), sp: rand(9, 26), r: 15, c: colors[i % 3], alive: true,
-      wob: rand(0, TAU), faceT: rand(0, 5)
-    });
-  }
-  let cleaned = 0, mistakes = 0, t = 0, doneT = 0;
-  const purityText = () => {
-    const ratio = cleaned / 24;
-    if (cleaned >= 24) return '99.999999999%';
-    return (99 + 0.999999999 * ratio).toFixed(4) + '%';
+function boxOf(o) { return { x: o.x - o.w / 2, y: o.y - o.h / 2, w: o.w, h: o.h }; }
+
+function startShift(i, testMode) {
+  curShift = clamp(i, 0, 2);
+  const def = SHIFTS[curShift];
+  combo = 0; maxCombo = 0;
+  FX.reset();
+  shift = {
+    idx: curShift, def,
+    phase: testMode ? 'play' : 'prep',
+    prepT: testMode ? 0 : 2.4,
+    time: def.time, timeMax: def.time,
+    served: 0, expired: 0, deliveries: [],
+    order: null,
+    player: { x: 480, y: 300, tx: 480, ty: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
+    wafer: null, action: null, pending: null, target: null,
+    paused: false, msg: '先到左側原料砂區拿一片晶圓', msgT: 3, msgColor: '#ffffff',
+    eventT: 30 - curShift * 3, eventWarn: false,
+    lastWarn: 999, orderWarn: 999,
+    endT: 0, success: false, test: !!testMode
   };
-  o.down = (x, y) => {
-    if (o.over) return;
-    for (const q of imp) {
-      if (q.alive && dist(x, y, q.x, q.y) < q.r + 11) {
-        q.alive = false; cleaned++;
-        FX.burst(q.x, q.y, [q.c, '#ffe9a8', '#ffffff'], 14, 160);
-        FX.ring(q.x, q.y, '#ffe16b', 6, 34);
-        FX.text(q.x, q.y - 18, pick(['乾淨！', '+1', 'OUT！']), '#fff6b0', 18);
-        addCombo(); Sfx.good(); o.hud = '雜質 ' + cleaned + '/24';
-        if (cleaned >= 24) { doneT = 0.0001; FX.flash('255,240,170'); Sfx.perfect(); }
+  shift.order = makeOrder();
+  goScene('PLAY');
+}
+function makeOrder() {
+  const max = shift.def.patience;
+  return { name: pick(ORDER_NAMES), patience: max, max, mood: pick(['happy', 'happy', 'wow']) };
+}
+function orderRatio() { return shift && shift.order ? clamp(shift.order.patience / shift.order.max, 0, 1) : 0; }
+function waferAvg() {
+  if (!shift || !shift.wafer || !shift.wafer.q.length) return 0;
+  return shift.wafer.q.reduce((a, b) => a + b, 0) / shift.wafer.q.length;
+}
+function nextStationIndex() {
+  if (!shift || !shift.wafer) return -1;
+  return shift.wafer.step < 12 ? shift.wafer.step : -1;
+}
+function endShift(success) {
+  if (!shift || shift.phase === 'done') return;
+  shift.phase = 'done';
+  shift.success = !!success;
+  shift.endT = success ? 1.25 : 1.0;
+  shift.action = null;
+  shift.player.working = false;
+  if (success) { Sfx.win(); FX.flash('255,245,190'); }
+  else { Sfx.bad(); FX.flash('255,120,100'); }
+}
+function finishShift() {
+  if (!shift) return;
+  const def = shift.def;
+  const sum = shift.deliveries.reduce((a, d) => a + d.score, 0);
+  const qualityPart = (sum / def.goal) * 0.85;
+  const complete = shift.served >= def.goal;
+  const completeBonus = complete ? 8 : 0;
+  const speedBonus = complete ? clamp(shift.time / def.time, 0, 1) * 7 : 0;
+  const penalty = shift.expired * 5;
+  const score = clamp(Math.round(qualityPart + completeBonus + speedBonus - penalty), 0, 100);
+  const avgQ = shift.deliveries.length ? shift.deliveries.reduce((a, d) => a + d.quality, 0) / shift.deliveries.length : 0;
+  const prev = store.scores[curShift];
+  const record = complete && (prev === null || score > prev);
+  if (record) store.scores[curShift] = score;
+  const comp = composite();
+  if (comp !== null && comp > store.best) store.best = comp;
+  saveStore();
+  let verdict;
+  if (!complete) verdict = '訂單沒出完……再挑戰一次！';
+  else if (score >= 90) verdict = '完美出貨！廠長都驚呆了！';
+  else if (score >= 75) verdict = '表現優秀，產線超順！';
+  else if (score >= 60) verdict = '合格收工！';
+  else verdict = '驚險出貨，良率要再顧。';
+  result = {
+    idx: curShift, def, score, stars: complete ? starsOf(score) : 0, prevBest: prev, record,
+    served: shift.served, goal: def.goal, avgQ, expired: shift.expired,
+    timeLeft: shift.time, complete, verdict,
+    shown: 0, t: 0, sfxStar: -1, confetti: false
+  };
+  shift = null;
+  goScene('RESULT');
+}
+function updateShift(dt) {
+  if (!shift) { backToMap(); return; }
+  if (shift.paused) return;
+  if (shift.phase === 'prep') {
+    shift.prepT -= dt;
+    if (shift.prepT <= 0) {
+      shift.phase = 'play';
+      FX.text(480, 190, '開工！', '#ffe16b', 36);
+      Sfx.good();
+    }
+    return;
+  }
+  if (shift.phase === 'done') {
+    shift.endT -= dt;
+    if (shift.endT <= 0) finishShift();
+    return;
+  }
+  shift.time = Math.max(0, shift.time - dt);
+  if (shift.time <= 0) { endShift(false); return; }
+  if (shift.time <= 15 && shift.lastWarn > 15) { Sfx.warn(); FX.text(480, 118, '剩 15 秒！', '#ffb060', 18); }
+  else if (shift.time <= 10 && shift.lastWarn > 10) { Sfx.warn(); FX.text(480, 118, '剩 10 秒！', '#ff9a7a', 18); }
+  else if (shift.time <= 5 && shift.lastWarn > 5) { Sfx.warn(); FX.text(480, 118, '剩 5 秒！', '#ff8070', 20); }
+  shift.lastWarn = shift.time;
+
+  if (shift.order) {
+    shift.order.patience -= dt;
+    if (shift.order.patience <= 0) {
+      shift.expired++;
+      const lost = shift.order.name;
+      shift.order = makeOrder();
+      breakCombo();
+      Sfx.bad(); FX.shakeIt(7);
+      FX.text(86, 300, lost + ' 客人走了！', '#ffb0a0', 16);
+      FX.burst(86, 320, ['#ff9a8a', '#ffd0c0'], 14, 150);
+      say('客人等太久走掉了！耐心歸零會扣分', '#ffc0b0');
+    } else if (shift.order.patience <= 10 && shift.orderWarn > 10) {
+      Sfx.warn();
+      shift.orderWarn = shift.order.patience;
+    } else {
+      shift.orderWarn = shift.order.patience;
+    }
+  }
+
+  if (shift.eventT > 0) {
+    shift.eventT -= dt;
+    if (shift.eventT <= 1.6 && !shift.eventWarn) {
+      shift.eventWarn = true;
+      Sfx.warn();
+      FX.text(480, 160, '⚠ 廠長要來催單了！', '#ffd080', 18);
+    }
+    if (shift.eventT <= 0) {
+      shift.eventT = 28 + rand(0, 12);
+      shift.eventWarn = false;
+      if (shift.order) shift.order.patience = Math.max(4, shift.order.patience - 12);
+      FX.text(86, 300, '耐心 -12s！', '#ffb0a0', 16);
+      Sfx.bad();
+      say('廠長催單！客人耐心被砍了 12 秒', '#ffc0b0');
+    }
+  }
+
+  if (shift.action) {
+    const a = shift.action;
+    a.t += dt;
+    try { a.update(dt); } catch (e) { console.error('action update failed', e); a.done = true; a.forceQ = 0; }
+    if (!a.done && a.t >= a.limit) a.done = true;
+    if (a.done) completeStationAction();
+  } else {
+    updatePlayer(dt);
+  }
+  if (shift && shift.msgT > 0) shift.msgT -= dt;
+}
+
+/* ---------------- movement / interaction ---------------- */
+function playerRadius() { return 16; }
+function obstacles() {
+  const arr = [];
+  for (const s of STATIONS) arr.push({ x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h });
+  arr.push({ x: SOURCE.x - SOURCE.w / 2, y: SOURCE.y - SOURCE.h / 2, w: SOURCE.w, h: SOURCE.h });
+  arr.push({ x: SHIPPING.x - SHIPPING.w / 2, y: SHIPPING.y - SHIPPING.h / 2, w: SHIPPING.w, h: SHIPPING.h });
+  return arr;
+}
+function collideMove(x, y) {
+  const r = playerRadius();
+  x = clamp(x, 42, 918); y = clamp(y, 100, 518);
+  const boxes = obstacles();
+  for (let pass = 0; pass < 2; pass++) {
+    for (const b of boxes) {
+      const cx = clamp(x, b.x, b.x + b.w), cy = clamp(y, b.y, b.y + b.h);
+      let dx = x - cx, dy = y - cy;
+      let d = Math.hypot(dx, dy);
+      if (d < r) {
+        if (d < 0.001) {
+          const left = x - b.x, right = b.x + b.w - x, top = y - b.y, bottom = b.y + b.h - y;
+          const m = Math.min(left, right, top, bottom);
+          if (m === left) x = b.x - r;
+          else if (m === right) x = b.x + b.w + r;
+          else if (m === top) y = b.y - r;
+          else y = b.y + b.h + r;
+        } else {
+          x += dx / d * (r - d); y += dy / d * (r - d);
+        }
+      }
+    }
+  }
+  return { x: clamp(x, 42, 918), y: clamp(y, 100, 518) };
+}
+function approachPoint(kind, idx) {
+  if (kind === 'source') return { x: SOURCE.approachX, y: SOURCE.y };
+  if (kind === 'shipping') return { x: SHIPPING.approachX, y: SHIPPING.y };
+  const s = STATIONS[idx];
+  return { x: s.x, y: s.approachY };
+}
+function interactCenter(kind, idx) {
+  if (kind === 'source') return { x: SOURCE.x, y: SOURCE.y, r: 105 };
+  if (kind === 'shipping') return { x: SHIPPING.x, y: SHIPPING.y, r: 105 };
+  const s = STATIONS[idx];
+  return { x: s.x, y: s.y, r: 94 };
+}
+function updatePlayer(dt) {
+  const p = shift.player;
+  let vx = 0, vy = 0;
+  if (keys['w'] || keys['W'] || keys['ArrowUp']) vy -= 1;
+  if (keys['s'] || keys['S'] || keys['ArrowDown']) vy += 1;
+  if (keys['a'] || keys['A'] || keys['ArrowLeft']) vx -= 1;
+  if (keys['d'] || keys['D'] || keys['ArrowRight']) vx += 1;
+  let moving = false;
+  if (vx || vy) {
+    shift.pending = null; shift.target = null;
+    const len = Math.hypot(vx, vy) || 1;
+    vx /= len; vy /= len;
+    const pt = collideMove(p.x + vx * 265 * dt, p.y + vy * 265 * dt);
+    p.x = pt.x; p.y = pt.y;
+    p.dir = { x: vx, y: vy };
+    moving = true;
+  } else if (shift.target) {
+    const dx = shift.target.x - p.x, dy = shift.target.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 3) {
+      const step = Math.min(d, 270 * dt);
+      const pt = collideMove(p.x + dx / d * step, p.y + dy / d * step);
+      p.x = pt.x; p.y = pt.y;
+      p.dir = { x: dx / d, y: dy / d };
+      moving = true;
+    } else {
+      shift.target = null;
+      if (shift.pending) {
+        const pend = shift.pending;
+        shift.pending = null;
+        interact(pend.kind, pend.idx);
         return;
       }
     }
-    const nx = (x - px) / (PR * 0.95), ny = (y - py) / (PR * 0.82);
-    if (nx * nx + ny * ny <= 1) {
-      mistakes++;
-      FX.text(x, y - 16, pick(['那是好材料啦！', '沙子不能吃啦！', '別挖好砂！']), '#ffb0a0', 18);
-      FX.burst(x, y, ['#e8c56a', '#c59a3a'], 10, 120);
-      FX.shakeIt(6); breakCombo(); Sfx.bad();
+  }
+  p.moving = moving;
+  if (moving) p.walk += dt * 1.7;
+  p.mood = 'happy';
+  if (shift.pending) {
+    const c = interactCenter(shift.pending.kind, shift.pending.idx);
+    if (dist(p.x, p.y, c.x, c.y) <= c.r) {
+      const pend = shift.pending;
+      shift.pending = null;
+      shift.target = null;
+      interact(pend.kind, pend.idx);
     }
+  }
+}
+function nearestInteract() {
+  if (!shift) return null;
+  const p = shift.player;
+  let best = null, bd = 1e9;
+  const consider = (kind, idx, c) => {
+    const d = dist(p.x, p.y, c.x, c.y);
+    if (d <= c.r && d < bd) { bd = d; best = { kind, idx }; }
   };
-  o.move = () => {};
-  o.up = () => {};
-  o.key = () => {};
-  o.update = (dt) => {
-    t += dt;
-    for (const q of imp) {
-      if (!q.alive) continue;
-      q.a += Math.sin(t * 1.7 + q.wob) * dt * 2.2;
-      q.x += Math.cos(q.a) * q.sp * dt;
-      q.y += Math.sin(q.a) * q.sp * dt * 0.8;
-      const nx = (q.x - px) / (PR * 0.8), ny = (q.y - py) / (PR * 0.66);
-      if (nx * nx + ny * ny > 1) {
-        q.x = lerp(q.x, px, 0.04); q.y = lerp(q.y, py, 0.04);
-        q.a = Math.atan2(py - q.y, px - q.x) + rand(-0.7, 0.7);
-      }
-      q.x = clamp(q.x, px - PR * 0.82, px + PR * 0.82);
-      q.y = clamp(q.y, py - PR * 0.7, py + PR * 0.7);
+  // 空手時原料區優先；完成後出貨台優先，避免被旁邊的工作站搶走互動。
+  if (!shift.wafer) {
+    const c = interactCenter('source', 0);
+    if (dist(p.x, p.y, c.x, c.y) <= c.r) return { kind: 'source', idx: 0 };
+  }
+  if (shift.wafer && shift.wafer.step >= 12) {
+    const c = interactCenter('shipping', 0);
+    if (dist(p.x, p.y, c.x, c.y) <= c.r) return { kind: 'shipping', idx: 0 };
+  }
+  for (let i = 0; i < 12; i++) consider('station', i, interactCenter('station', i));
+  return best;
+}
+function interact(kind, idx) {
+  if (!shift || shift.action || shift.phase !== 'play') return;
+  if (kind === 'source') {
+    if (shift.wafer) { say('手上還有晶圓，先把它走完 12 道工序！', '#ffd0a0'); Sfx.bad(); return; }
+    shift.wafer = { step: 0, q: [] };
+    combo = 0;
+    FX.burst(SOURCE.x, SOURCE.y - 20, ['#ffe16b', '#ffeaa0', '#ffffff'], 14, 160);
+    FX.text(SOURCE.x + 70, SOURCE.y - 30, '拿到晶圓！', '#fff6b0', 18);
+    Sfx.good();
+    say('先到 STEP 1 矽砂純化，依序完成 12 道工序', '#ffffff');
+    return;
+  }
+  if (kind === 'shipping') {
+    if (!shift.wafer || shift.wafer.step < 12) { say('晶片還沒完成 12 道工序，不能出貨！', '#ffd0a0'); Sfx.bad(); return; }
+    deliverWafer();
+    return;
+  }
+  const s = STATIONS[idx];
+  if (!shift.wafer) { say('先到左側原料砂區拿一片晶圓', '#ffd0a0'); Sfx.bad(); return; }
+  if (shift.wafer.step >= 12) { say('晶圓已完成，帶到出貨台交給客人！', '#d4ffc4'); return; }
+  if (shift.wafer.step !== idx) {
+    const need = shift.wafer.step + 1;
+    const now = STATIONS[shift.wafer.step].name;
+    say('現在要先去 STEP ' + need + '・' + now + '！', '#ffd0a0');
+    FX.text(s.x, s.y - 46, '順序不對', '#ffb0a0', 15);
+    Sfx.bad();
+    return;
+  }
+  startStationAction(idx);
+}
+function startStationAction(idx) {
+  if (!shift || shift.action) return;
+  const a = makeAction(STATIONS[idx].action);
+  if (!a) return;
+  a.station = idx;
+  a.t = 0;
+  a.done = false;
+  a.limit = Math.max(1.7, a.limit * [1, 0.94, 0.88][shift.idx]);
+  shift.action = a;
+  shift.player.working = true;
+  shift.player.mood = 'work';
+  Sfx.click();
+}
+function completeStationAction() {
+  if (!shift || !shift.action) return;
+  const a = shift.action;
+  let q = 0;
+  try { q = Number(a.score()); } catch (e) { q = 0; }
+  if (!isFinite(q)) q = 0;
+  q = clamp(q, 0, 100);
+  shift.action = null;
+  shift.player.working = false;
+  shift.player.mood = 'happy';
+  if (shift.wafer && shift.wafer.step < 12) {
+    const step = shift.wafer.step;
+    shift.wafer.q.push(q);
+    shift.wafer.step++;
+    if (q >= 70) addCombo(); else breakCombo();
+    const s = STATIONS[step];
+    const col = q >= 85 ? '#d4ffc4' : q >= 55 ? '#fff0a0' : '#ffb0a0';
+    const word = q >= 85 ? 'PERFECT！' : q >= 70 ? '漂亮！' : q >= 45 ? '還可以' : q >= 20 ? '勉強…' : '失敗…';
+    FX.text(s.x, s.y - 50, word + ' ' + Math.round(q), col, 18);
+    FX.burst(s.x, s.y, q >= 70 ? ['#8dffa8', '#ffffff', '#ffe16b'] : ['#ff9a8a', '#ffd0c0'], 12, 130, q >= 70 ? 'star' : 'dot');
+    if (q >= 70) Sfx.good(); else Sfx.bad();
+    if (shift.wafer.step >= 12) {
+      say('12 道工序完成！帶到左側出貨台交付', '#d4ffc4');
+      FX.text(480, 210, '晶圓完成！', '#ffe16b', 26);
+    } else {
+      say('下一個：STEP ' + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name, '#ffffff');
     }
-    // keep the impurities from stacking on top of each other
-    for (let i = 0; i < imp.length; i++) {
-      const a1 = imp[i]; if (!a1.alive) continue;
-      for (let j = i + 1; j < imp.length; j++) {
-        const b1 = imp[j]; if (!b1.alive) continue;
-        const dx = b1.x - a1.x, dy = b1.y - a1.y;
-        const d = Math.hypot(dx, dy);
-        const minD = a1.r + b1.r + 5;
-        if (d > 0.01 && d < minD) {
-          const push = (minD - d) * 0.5;
-          a1.x -= dx / d * push; a1.y -= dy / d * push;
-          b1.x += dx / d * push; b1.y += dy / d * push;
-        }
-      }
-      a1.x = clamp(a1.x, px - PR * 0.82, px + PR * 0.82);
-      a1.y = clamp(a1.y, py - PR * 0.7, py + PR * 0.7);
+  }
+}
+function deliverWafer() {
+  if (!shift || !shift.wafer || shift.wafer.step < 12) return;
+  const quality = waferAvg();
+  const patienceRatio = shift.order ? clamp(shift.order.patience / shift.order.max, 0, 1) : 0;
+  const comboBonus = Math.min(6, combo * 0.4);
+  const dscore = clamp(quality + patienceRatio * 6 + comboBonus, 0, 100);
+  shift.deliveries.push({ quality, score: dscore });
+  shift.served++;
+  const doneName = shift.order ? shift.order.name : '晶片';
+  shift.wafer = null;
+  combo = 0;
+  Sfx.perfect();
+  FX.flash('220,255,210');
+  FX.burst(SHIPPING.x + 30, SHIPPING.y, ['#8dffa8', '#ffe16b', '#ffffff', '#8fd9ff'], 24, 210, 'star');
+  FX.text(SHIPPING.x + 100, SHIPPING.y - 34, '出貨 +1　' + fmtScore(dscore) + ' 分', '#d4ffc4', 20);
+  FX.text(SHIPPING.x + 100, SHIPPING.y - 8, doneName + ' 很滿意！', '#ffffff', 14);
+  if (shift.served >= shift.def.goal) {
+    endShift(true);
+  } else {
+    shift.order = makeOrder();
+    say('繼續做下一片！先回原料砂區拿晶圓', '#d4ffc4');
+  }
+}
+function togglePause() {
+  if (!shift || shift.phase === 'done' || shift.phase === 'prep') return;
+  shift.paused = !shift.paused;
+  Sfx.click();
+}
+
+/* ---------------- drawing the shift ---------------- */
+function drawShift() {
+  if (!shift) { backToMap(); return; }
+  drawKitchen();
+  FX.drawWorld();
+  if (shift.action) drawActionPanel();
+  drawShiftHUD();
+  if (shift.phase === 'prep') drawPrepOverlay();
+  if (shift.phase === 'done') drawDoneOverlay();
+  if (shift.paused) {
+    BTNS.length = 0;
+    drawPauseOverlay();
+  }
+}
+
+function drawKitchen() {
+  const def = shift.def;
+  const st = STAGES[def.stage - 1];
+  const g = ctx.createLinearGradient(0, 72, 0, H);
+  g.addColorStop(0, st.soft); g.addColorStop(1, st.bg);
+  ctx.fillStyle = g; ctx.fillRect(0, 72, W, H - 72);
+  ctx.save(); ctx.globalAlpha = 0.18; ctx.strokeStyle = st.edge; ctx.lineWidth = 1;
+  for (let x = 20; x < W; x += 54) { ctx.beginPath(); ctx.moveTo(x, 72); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 72; y < H; y += 54) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.restore();
+  // top wall and pipes
+  fillRR(0, 72, W, 12, 0, st.edge);
+  ctx.save(); ctx.globalAlpha = 0.35; ctx.strokeStyle = st.deep; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(24, 95); ctx.lineTo(250, 95); ctx.quadraticCurveTo(270, 95, 270, 112); ctx.lineTo(270, 126); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(700, 95); ctx.lineTo(940, 95); ctx.stroke();
+  ctx.restore();
+
+  // production route
+  const pts = [{ x: SOURCE.x + 40, y: SOURCE.y }].concat(
+    STATIONS.map((s) => ({ x: s.x, y: s.y })),
+    [{ x: SHIPPING.x + 40, y: SHIPPING.y }]
+  );
+  ctx.save(); ctx.globalAlpha = 0.26; ctx.setLineDash([8, 9]); ctx.lineWidth = 4;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    ctx.strokeStyle = STAGES[Math.min(2, Math.floor(i / 4))].edge;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
+    ctx.fillStyle = STAGES[Math.min(2, Math.floor(i / 4))].edge;
+    ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  ctx.restore();
+
+  // stations
+  const next = nextStationIndex();
+  for (const s of STATIONS) {
+    drawStation(s, next);
+  }
+  drawSourceShipping();
+  drawChef(shift.player.x, shift.player.y, {
+    t: sceneT, walk: shift.player.walk, moving: shift.player.moving,
+    dir: shift.player.dir, mood: shift.player.mood, working: shift.player.working
+  });
+  if (shift.wafer) drawCarriedWafer();
+  drawPrompt();
+}
+
+function drawStation(s, next) {
+  const st = STAGES[s.stage - 1];
+  const isNext = next === s.idx;
+  const done = shift.wafer && s.idx < shift.wafer.step;
+  const active = shift.action && shift.action.station === s.idx;
+  const p = shift.player;
+  const near = dist(p.x, p.y, s.x, s.y) < 94;
+  ctx.save();
+  if (isNext) {
+    ctx.globalAlpha = 0.25 + Math.sin(sceneT * 5) * 0.12;
+    fillRR(s.x - s.w / 2 - 8, s.y - s.h / 2 - 8, s.w + 16, s.h + 16, 20, st.edge);
+    ctx.globalAlpha = 1;
+  }
+  if (active) {
+    ctx.globalAlpha = 0.4 + Math.sin(sceneT * 12) * 0.15;
+    fillRR(s.x - s.w / 2 - 5, s.y - s.h / 2 - 5, s.w + 10, s.h + 10, 18, '#ffe16b');
+    ctx.globalAlpha = 1;
+  }
+  ctx.globalAlpha = 0.2; ctx.fillStyle = '#10233d';
+  ctx.beginPath(); ctx.ellipse(s.x, s.y + s.h / 2 + 6, s.w * 0.45, 9, 0, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1;
+  const bg = ctx.createLinearGradient(0, s.y - s.h / 2, 0, s.y + s.h / 2);
+  bg.addColorStop(0, '#ffffff'); bg.addColorStop(1, st.soft);
+  fillRR(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, 14, bg, isNext ? st.edge : INK, isNext ? 4 : 2.5);
+  ctx.beginPath(); ctx.arc(s.x - s.w / 2 + 17, s.y - s.h / 2 + 17, 11, 0, TAU);
+  ctx.fillStyle = done ? '#3ec96b' : st.edge; ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
+  text(String(s.idx + 1), s.x - s.w / 2 + 17, s.y - s.h / 2 + 17, 10, '#ffffff', 'center', '900');
+  drawMiniIcon(s.icon, s.x + s.w / 2 - 17, s.y - s.h / 2 + 17, 10, 0);
+  text(s.name, s.x, s.y - s.h / 2 + 18, 13, INK, 'center', '900');
+  text(s.real, s.x, s.y - s.h / 2 + 34, 8, st.deep, 'center', '700');
+  if (done) {
+    ctx.strokeStyle = '#3ec96b'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(s.x + s.w / 2 - 40, s.y + 5); ctx.lineTo(s.x + s.w / 2 - 34, s.y + 11); ctx.lineTo(s.x + s.w / 2 - 25, s.y - 2); ctx.stroke();
+  }
+  if (isNext) {
+    const bob = Math.sin(sceneT * 5) * 3;
+    text('▼', s.x, s.y - s.h / 2 - 20 + bob, 18, st.edge, 'center', '900', '#ffffff', 4);
+    text('下一個', s.x, s.y + s.h / 2 + 16, 11, st.deep, 'center', '900');
+  } else if (near && shift.wafer && shift.wafer.step === s.idx) {
+    fillRR(s.x - 34, s.y + s.h / 2 + 6, 68, 20, 8, 'rgba(255,255,255,.9)', st.edge, 1.5);
+    text('E 加工', s.x, s.y + s.h / 2 + 16, 10, st.deep, 'center', '900');
+  }
+  ctx.restore();
+}
+
+function drawSourceShipping() {
+  const empty = !shift.wafer;
+  const readyShip = shift.wafer && shift.wafer.step >= 12;
+  // source
+  ctx.save();
+  if (empty) {
+    ctx.globalAlpha = 0.3 + Math.sin(sceneT * 4) * 0.12;
+    fillRR(SOURCE.x - 68, SOURCE.y - 37, 136, 74, 18, '#ffd54a'); ctx.globalAlpha = 1;
+  }
+  fillRR(SOURCE.x - 60, SOURCE.y - 29, 120, 58, 14, '#fff5cf', INK, 2.5);
+  drawMiniIcon('sand', SOURCE.x, SOURCE.y - 6, 13);
+  text('原料砂', SOURCE.x, SOURCE.y + 16, 11, '#7a5b15', 'center', '900');
+  text('E 拿晶圓', SOURCE.x + 72, SOURCE.y, 10, '#6b5a1e', 'left', '800');
+  ctx.restore();
+  // shipping
+  ctx.save();
+  if (readyShip) {
+    ctx.globalAlpha = 0.3 + Math.sin(sceneT * 4) * 0.12;
+    fillRR(SHIPPING.x - 68, SHIPPING.y - 37, 136, 74, 18, '#5bd47e'); ctx.globalAlpha = 1;
+  }
+  fillRR(SHIPPING.x - 60, SHIPPING.y - 29, 120, 58, 14, '#eefaf0', INK, 2.5);
+  drawMiniIcon('box', SHIPPING.x, SHIPPING.y - 5, 15);
+  text('出貨台', SHIPPING.x, SHIPPING.y + 17, 11, '#2f6b40', 'center', '900');
+  text('E 交貨', SHIPPING.x + 72, SHIPPING.y, 10, '#2f6b40', 'left', '800');
+  // waiting customer face
+  if (shift.order) {
+    const happy = orderRatio() > 0.45;
+    ctx.beginPath(); ctx.arc(SHIPPING.x, SHIPPING.y - 42, 17, 0, TAU);
+    ctx.fillStyle = '#ffd9b8'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+    drawFace(SHIPPING.x, SHIPPING.y - 42, 15, happy ? 'happy' : orderRatio() > 0.2 ? 'wow' : 'sad');
+    fillRR(SHIPPING.x + 20, SHIPPING.y - 60, 110, 28, 9, 'rgba(255,255,255,.92)', INK, 1.5);
+    text(shift.order.name, SHIPPING.x + 75, SHIPPING.y - 46, 11, INK, 'center', '800');
+  }
+  ctx.restore();
+}
+
+function drawCarriedWafer() {
+  const p = shift.player;
+  const w = shift.wafer;
+  const wx = p.x + 34, wy = p.y - 56;
+  const avg = waferAvg();
+  const tint = w.q.length === 0 ? null : avg >= 65 ? 'good' : avg < 40 ? 'bad' : null;
+  drawWafer(wx, wy, 18, { grid: 5, tint, bg: 'transparent', rot: sceneT * 0.9 });
+  ctx.save();
+  fillRR(wx + 15, wy - 11, 28, 20, 6, 'rgba(255,255,255,.95)', INK, 1.5);
+  text((w.step >= 12 ? '✓' : w.step + '/12'), wx + 29, wy - 1, 9, w.step >= 12 ? '#2f9a52' : INK, 'center', '900');
+  if (w.q.length) {
+    fillRR(wx - 26, wy + 19, 52, 6, 3, '#dfe8f1');
+    fillRR(wx - 26, wy + 19, 52 * avg / 100, 6, 3, avg >= 65 ? '#3ec96b' : avg >= 40 ? '#f0b23d' : '#e85252');
+  }
+  ctx.restore();
+}
+
+function drawPrompt() {
+  if (shift.action) return;
+  let msg = shift.msg || '';
+  if (shift.msgT <= 0) {
+    if (shift.action) msg = '加工中，訂單時間仍在跑！';
+    else if (shift.wafer && shift.wafer.step >= 12) msg = '帶到左側「出貨台」，按 E 或點擊交貨';
+    else if (!shift.wafer) msg = '到左側「原料砂」按 E 拿一片晶圓';
+    else msg = '前往 STEP ' + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name + '，按 E 或點擊工作站';
+  }
+  const near = nearestInteract();
+  if (!shift.action && near) {
+    if (near.kind === 'source' && !shift.wafer) msg = '按 E / 點擊：拿取原料晶圓';
+    else if (near.kind === 'shipping' && shift.wafer && shift.wafer.step >= 12) msg = '按 E / 點擊：交出晶圓，完成訂單';
+    else if (near.kind === 'station') {
+      const s = STATIONS[near.idx];
+      if (shift.wafer && shift.wafer.step === near.idx) msg = '按 E / 點擊：開始 STEP ' + (near.idx + 1) + '・' + s.name;
+      else if (shift.wafer && shift.wafer.step < 12) msg = '這站不是下一步：先去 STEP ' + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name;
     }
-    if (doneT > 0) { doneT += dt; if (doneT > 0.75) o.over = true; }
-  };
-  o.score = () => clamp(cleaned / 24 * 100 - mistakes * 4, 0, 100);
-  o.draw = () => {
-    // pot
-    ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = INK;
-    ctx.beginPath(); ctx.ellipse(px + 2, py + 122, PR * 1.01, 34, 0, 0, TAU); ctx.fill(); ctx.restore();
-    const body = ctx.createLinearGradient(px - PR, py - 80, px + PR, py + 140);
-    body.addColorStop(0, '#8497ad'); body.addColorStop(0.5, '#c7d4e1'); body.addColorStop(1, '#7c8fa6');
-    fillRR(px - PR, py - 52, PR * 2, 200, 46, body, INK, 4);
-    ctx.save(); ctx.beginPath(); ctx.ellipse(px, py, PR * 0.98, PR * 0.72, 0, 0, TAU); ctx.clip();
-    const sand = ctx.createRadialGradient(px - 50, py - 40, 20, px, py, PR);
-    sand.addColorStop(0, '#ffeaa0'); sand.addColorStop(0.6, '#f2ca62'); sand.addColorStop(1, '#d9a634');
-    ctx.fillStyle = sand; ctx.fillRect(px - PR, py - PR, PR * 2, PR * 2);
-    ctx.globalAlpha = 0.22; ctx.fillStyle = '#8b6516';
-    for (let i = 0; i < 90; i++) {
-      const a = i * 2.399, r = Math.sqrt(i / 90) * PR * 0.9;
-      ctx.beginPath(); ctx.arc(px + Math.cos(a) * r, py + Math.sin(a) * r * 0.72, 1.5, 0, TAU); ctx.fill();
+  }
+  if (!msg) msg = '';
+  fillRR(140, 496, 680, 32, 12, 'rgba(255,255,255,.85)', 'rgba(43,58,85,.25)', 1.5);
+  text(ellipsisText(msg, 640, 13), 480, 512, 13, INK, 'center', '700');
+  if (!shift.wafer) {
+    text('WASD / 方向鍵移動　·　點擊工作站自動前往　·　E / Space 互動', 480, 532, 9, '#5d7187', 'center', '600');
+  }
+}
+function ellipsisText(s, maxW, size) {
+  ctx.save(); ctx.font = '800 ' + size + 'px ' + FONT;
+  if (ctx.measureText(s).width <= maxW) { ctx.restore(); return s; }
+  let out = s;
+  while (out.length > 1 && ctx.measureText(out + '…').width > maxW) out = out.slice(0, -1);
+  ctx.restore(); return out + '…';
+}
+
+function drawShiftHUD() {
+  const def = shift.def;
+  const st = STAGES[def.stage - 1];
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fillRect(0, 0, W, 72);
+  ctx.fillStyle = st.accent; ctx.fillRect(0, 0, 9, 72);
+  ctx.fillStyle = 'rgba(43,58,85,.16)'; ctx.fillRect(0, 71, W, 2);
+  text('SHIFT ' + (shift.idx + 1) + ' · ' + def.name, 18, 21, 18, INK, 'left', '900');
+  let wmsg;
+  if (!shift.wafer) wmsg = '空手　·　前往原料砂拿晶圓';
+  else if (shift.wafer.step >= 12) wmsg = '晶圓完成　·　帶到出貨台';
+  else wmsg = 'STEP ' + (shift.wafer.step + 1) + '/12 ' + STATIONS[shift.wafer.step].name + '　·　品質 ' + Math.round(waferAvg()) + '%';
+  text(wmsg, 18, 49, 12, shift.wafer ? st.deep : '#c05a2a', 'left', '800');
+
+  // order
+  const ox = 352, ow = 252;
+  text('訂單 ' + shift.served + '/' + def.goal + '　·　' + (shift.order ? shift.order.name : '—'), ox, 20, 12, '#41586f', 'left', '900');
+  fillRR(ox, 35, ow, 10, 5, '#e3ebf3');
+  const or = orderRatio();
+  fillRR(ox, 35, ow * or, 10, 5, or < 0.25 ? '#e85252' : or < 0.5 ? '#f0a23d' : '#3ec96b');
+  text('客人耐心 ' + Math.ceil(shift.order ? shift.order.patience : 0) + 's', ox, 58, 10, or < 0.25 ? '#c84b4b' : '#5d7187', 'left', '700');
+  if (combo >= 2) {
+    fillRR(568, 12, 70, 22, 8, 'rgba(255,206,64,.95)', '#b78200', 1.5);
+    text('×' + combo, 603, 23, 12, INK, 'center', '900');
+  }
+
+  // timer
+  const time = Math.max(0, shift.time);
+  const urgent = time <= 15;
+  text('班次剩餘', 680, 18, 11, '#5b7186', 'left', '800');
+  text(Math.ceil(time) + 's', 844, 33, 24, urgent ? '#d64545' : INK, 'right', '900');
+  fillRR(680, 51, 164, 9, 4, '#dfe7f0');
+  fillRR(680, 51, 164 * clamp(time / shift.timeMax, 0, 1), 9, 4, urgent ? '#e85252' : st.accent);
+  button('pause', 850, 13, 40, 38, '', () => { togglePause(); }, { color: 'white', radius: 10, disabled: shift.phase !== 'play' });
+  ctx.save(); ctx.fillStyle = INK;
+  ctx.fillRect(865, 24, 3, 16); ctx.fillRect(872, 24, 3, 16);
+  ctx.restore();
+  muteButton(902, 13);
+  ctx.restore();
+
+  // process rail
+  const railY = 86;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(43,58,85,.22)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(172, railY); ctx.lineTo(788, railY); ctx.stroke();
+  for (let i = 0; i < 12; i++) {
+    const x = 172 + i * 56;
+    const s = STATIONS[i];
+    const stn = STAGES[s.stage - 1];
+    const done = shift.wafer && i < shift.wafer.step;
+    const cur = shift.wafer && i === shift.wafer.step;
+    const empty = shift.wafer && shift.wafer.step >= 12;
+    ctx.beginPath(); ctx.arc(x, railY, cur ? 8 : 5.5, 0, TAU);
+    ctx.fillStyle = cur ? '#ffe16b' : done || empty ? stn.edge : '#c9d6e2';
+    ctx.fill();
+    ctx.strokeStyle = cur ? '#b78200' : 'rgba(43,58,85,.3)'; ctx.lineWidth = cur ? 2 : 1; ctx.stroke();
+    if (cur) {
+      ctx.globalAlpha = 0.3 + Math.sin(sceneT * 6) * 0.12;
+      ctx.beginPath(); ctx.arc(x, railY, 14, 0, TAU); ctx.fillStyle = stn.edge; ctx.fill();
+      ctx.globalAlpha = 1;
     }
-    ctx.restore();
-    ctx.lineWidth = 4; ctx.strokeStyle = INK;
-    ctx.beginPath(); ctx.ellipse(px, py, PR * 0.99, PR * 0.73, 0, 0, TAU); ctx.stroke();
-    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.6)';
-    ctx.beginPath(); ctx.ellipse(px, py, PR * 0.9, PR * 0.66, 0, Math.PI * 1.05, Math.PI * 1.65); ctx.stroke();
-    drawFace(px, py + 104, 27, mistakes > 5 ? 'sad' : 'happy');
-    for (const q of imp) {
-      if (!q.alive) continue;
-      const wob = Math.sin(t * 5 + q.wob) * 2;
-      ctx.save(); ctx.translate(q.x, q.y + wob);
-      ctx.globalAlpha = 0.25; ctx.fillStyle = '#573c1a';
-      ctx.beginPath(); ctx.ellipse(1, q.r + 3, q.r * 0.8, q.r * 0.3, 0, 0, TAU); ctx.fill();
-      const g = ctx.createRadialGradient(-q.r * 0.3, -q.r * 0.4, 2, 0, 0, q.r);
-      g.addColorStop(0, '#ffffff'); g.addColorStop(0.2, q.c); g.addColorStop(0.75, q.c); g.addColorStop(1, '#354152');
-      ctx.fillStyle = g; ctx.strokeStyle = '#2b3a55'; ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let k = 0; k < 8; k++) {
-        const a = k / 8 * TAU, rr = q.r * (k % 2 ? 0.76 : 0.95);
-        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      drawFace(0, 0, q.r * 0.8, 'angry');
-      ctx.restore();
-    }
-    // info card
-    fillRR(742, 86, 186, 78, 14, 'rgba(255,255,255,.9)', INK, 2.5);
-    text('材料純度', 760, 104, 12, '#6b5a2e', 'left', '800');
-    text(purityText(), 760, 128, 16, '#8a6400', 'left', '900');
-    text('誤點 ' + mistakes + ' 次', 760, 148, 11, mistakes ? '#c84b4b' : '#7a8a99', 'left', '700');
-    text('點掉 24 顆生氣雜質，別打到好沙子！', px, 505, 14, INK, 'center', '700');
-  };
+  }
+  ctx.restore();
+}
+
+function drawPrepOverlay() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(15,32,54,.48)'; ctx.fillRect(0, 0, W, H);
+  const n = Math.ceil((shift.prepT - 0.55) / 0.6);
+  const label = n >= 3 ? '3' : n === 2 ? '2' : n === 1 ? '1' : '開工！';
+  text('準備開工……', 480, 195, 28, '#ffffff', 'center', '900', INK, 7);
+  const sc = 1 + Math.sin(sceneT * 7) * 0.05;
+  ctx.save(); ctx.translate(480, 285); ctx.scale(sc, sc);
+  text(label, 0, 0, 82, '#ffe16b', 'center', '900', INK, 12);
+  ctx.restore();
+  text('WASD／方向鍵移動　·　靠近工作站按 E／Space 或點擊', 480, 372, 15, '#ffffff', 'center', '700', INK, 4);
+  text('依 STEP 1→12 加工，最後到出貨台交貨', 480, 400, 14, '#ffeeba', 'center', '800', INK, 3);
+  ctx.restore();
+}
+function drawDoneOverlay() {
+  ctx.save();
+  const a = clamp(shift.endT / 1.1, 0, 1);
+  ctx.fillStyle = 'rgba(15,32,54,' + (0.22 + (1 - a) * 0.2) + ')'; ctx.fillRect(0, 0, W, H);
+  const s = 1 + Math.sin(sceneT * 8) * 0.03;
+  ctx.save(); ctx.translate(480, 260); ctx.scale(s, s);
+  text(shift.success ? '收工！' : '時間到！', 0, 0, 58, shift.success ? '#a8ffc0' : '#ffb0a0', 'center', '900', INK, 10);
+  ctx.restore();
+  text('已出貨 ' + shift.served + ' / ' + shift.def.goal + ' 片晶片', 480, 330, 18, '#ffffff', 'center', '800', INK, 4);
+  ctx.restore();
+}
+function drawPauseOverlay() {
+  ctx.save(); ctx.fillStyle = 'rgba(15,32,54,.62)'; ctx.fillRect(0, 0, W, H);
+  card(318, 132, 324, 272, '#ffffff', INK, 20);
+  text('暫停中', 480, 176, 28, INK, 'center', '900');
+  text('產線暫時停一下，時間也暫停', 480, 208, 13, '#5b7186', 'center', '600');
+  button('resume', 368, 232, 224, 44, '繼續生產 ▶', () => { Sfx.click(); shift.paused = false; }, { color: 'yellow', size: 18, radius: 13 });
+  button('pmap', 368, 288, 224, 40, '◀ 回到班表', () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
+  muteButton(368, 342);
+  text('音效開關', 414, 362, 12, '#5b7186', 'left', '700');
+  ctx.restore();
+}
+
+function drawActionPanel() {
+  const a = shift.action;
+  if (!a) return;
+  const s = STATIONS[a.station];
+  const st = STAGES[s.stage - 1];
+  ctx.save();
+  ctx.globalAlpha = 0.18; ctx.fillStyle = INK; fillRR(APANEL.x, APANEL.y + 8, APANEL.w, APANEL.h, 22); ctx.globalAlpha = 1;
+  card(APANEL.x, APANEL.y, APANEL.w, APANEL.h, '#ffffff', INK, 22, false);
+  fillRR(APANEL.x, APANEL.y, APANEL.w, 58, 20, st.edge);
+  fillRR(APANEL.x, APANEL.y + 40, APANEL.w, 18, 0, st.edge);
+  text('STEP ' + (a.station + 1), APANEL.x + 22, APANEL.y + 28, 13, '#ffffff', 'left', '900', st.deep, 3);
+  text(s.name, APANEL.x + 104, APANEL.y + 28, 22, '#ffffff', 'left', '900', st.deep, 5);
+  text(s.real, APANEL.x + APANEL.w - 22, APANEL.y + 28, 11, '#ffffff', 'right', '700', st.deep, 2);
+  text(a.title || '設備操作', APANEL.x + 22, APANEL.y + 74, 13, st.deep, 'left', '900');
+  text('動作中・訂單時間仍在跑', APANEL.x + APANEL.w - 22, APANEL.y + 74, 10, '#b45a3a', 'right', '800');
+  ctx.save();
+  ctx.beginPath(); ctx.rect(AINNER.x, AINNER.y, AINNER.w, AINNER.h); ctx.clip();
+  a.draw();
+  ctx.restore();
+  // timer
+  const ratio = clamp(1 - a.t / a.limit, 0, 1);
+  fillRR(AINNER.x, 414, AINNER.w, 10, 5, '#e2eaf2');
+  fillRR(AINNER.x, 414, AINNER.w * ratio, 10, 5, ratio < 0.3 ? '#e85252' : st.edge);
+  text(a.tip || '', APANEL.x + APANEL.w / 2, 438, 11, '#526a80', 'center', '700');
+  ctx.restore();
+}
+
+/* ================================================================
+   12 個工作站的小型操作
+   每個操作最長約 3 秒，世界時間與訂單耐心照樣流動。
+   ================================================================ */
+const AL = AINNER.x, AT = AINNER.y, AW = AINNER.w, AH = AINNER.h;
+const ACX = AL + AW / 2, ACY = AT + AH / 2;
+function inArea(x, y) { return x >= AL && x <= AL + AW && y >= AT && y <= AT + AH; }
+function opText(s, x, y, size, color, align, weight) { text(s, x, y, size, color || INK, align || 'center', weight || '700'); }
+
+function makeAction(type) {
+  switch (type) {
+    case 'purify': return A_purify();
+    case 'crystal': return A_crystal();
+    case 'slice': return A_slice();
+    case 'polish': return A_polish();
+    case 'thermal': return A_thermal();
+    case 'coating': return A_coating();
+    case 'exposure': return A_exposure();
+    case 'etch': return A_etch();
+    case 'implant': return A_implant();
+    case 'inspect': return A_inspect();
+    case 'dicing': return A_dicing();
+    case 'package': return A_package();
+    default: return A_simple();
+  }
+}
+function A_simple() {
+  const o = { title: '設備操作', tip: '按空白鍵完成', limit: 2, done: false, t: 0 };
+  o.update = () => {};
+  o.draw = () => opText('準備好了嗎？', ACX, ACY, 18, INK, 'center', '900');
+  o.down = () => { o.done = true; };
+  o.move = () => {}; o.up = () => {}; o.key = (k, d) => { if (d && (k === ' ' || k === 'e' || k === 'E')) o.done = true; };
+  o.score = () => 50;
   return o;
 }
 
-/* ---------------- STEP 02 神奇熔爐 ---------------- */
-function G_crystal() {
-  const o = { time: 16, over: false, hud: '拉速 50%' };
-  let holding = false, speed = 0.5, t = 0, goodT = 0, totalT = 0;
-  let boost = 0, boostT = 0, warned = false, surgeDone = false, inZone = false, comboT = 0;
-  const segs = [];
-  let segT = 0;
-  const centerAt = (tt) => 0.5 + Math.sin(tt * (0.85 + boost * 1.1)) * (0.23 + boost * 0.03) + Math.sin(tt * 2.7) * 0.05;
+/* 1. 純化：點掉雜質 */
+function A_purify() {
+  const o = { title: '點掉 6 顆雜質', tip: '點擊雜質；點到好沙子會扣品質', limit: 2.8, done: false, t: 0 };
+  const targets = [];
+  for (let i = 0; i < 6; i++) {
+    targets.push({ x: rand(AL + 55, AL + AW - 55), y: rand(AT + 38, AT + AH - 44), a: rand(0, TAU), sp: rand(8, 18), alive: true, r: 16, c: ['#6b4a2f', '#89919d', '#c74b4b'][i % 3] });
+  }
+  let hits = 0, misses = 0;
+  o.down = (x, y) => {
+    if (o.done) return;
+    for (const q of targets) {
+      if (q.alive && dist(x, y, q.x, q.y) < q.r + 9) {
+        q.alive = false; hits++;
+        FX.burst(q.x, q.y, [q.c, '#ffe9a8', '#ffffff'], 10, 120);
+        FX.text(q.x, q.y - 18, '乾淨！', '#fff6b0', 14);
+        Sfx.good();
+        if (hits >= 6) o.done = true;
+        return;
+      }
+    }
+    if (inArea(x, y)) {
+      misses++;
+      FX.text(x, y, '那是好砂！', '#ffb0a0', 13);
+      FX.shakeIt(2);
+      Sfx.bad();
+    }
+  };
+  o.move = () => {}; o.up = () => {};
+  o.key = (k, d) => { if (d && k === ' ') { /* 空白鍵不自動清除，避免亂按 */ } };
+  o.update = (dt) => {
+    for (const q of targets) {
+      if (!q.alive) continue;
+      q.a += Math.sin(o.t * 2 + q.x) * dt * 1.8;
+      q.x += Math.cos(q.a) * q.sp * dt; q.y += Math.sin(q.a) * q.sp * dt;
+      q.x = clamp(q.x, AL + 25, AL + AW - 25); q.y = clamp(q.y, AT + 24, AT + AH - 24);
+    }
+  };
+  o.draw = () => {
+    ctx.save(); ctx.globalAlpha = 0.6;
+    fillRR(AL + 20, AT + 24, AW - 40, AH - 52, 24, '#f2ca62', '#c79c3c', 2);
+    ctx.restore();
+    opText('砂鍋裡的雜質會亂跑，快點掉牠們！', ACX, AT + 13, 12, '#7a5b15', 'center', '800');
+    for (const q of targets) {
+      if (!q.alive) continue;
+      ctx.save(); ctx.translate(q.x, q.y);
+      const g = ctx.createRadialGradient(-5, -6, 2, 0, 0, q.r);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.2, q.c); g.addColorStop(1, '#354152');
+      ctx.fillStyle = g; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, q.r, 0, TAU); ctx.fill(); ctx.stroke();
+      drawFace(0, 0, q.r * 0.72, 'angry');
+      ctx.restore();
+    }
+    opText('清除 ' + hits + '/6　·　失誤 ' + misses, ACX, AT + AH - 14, 11, misses ? '#b5352b' : '#2f7a45', 'center', '800');
+  };
+  o.score = () => clamp(hits / 6 * 100 - misses * 6, 0, 100);
+  return o;
+}
+
+/* 2. 長晶：按住維持指針在安全區 */
+function A_crystal() {
+  const o = { title: '維持拉速在綠色區', tip: '按住滑鼠／E／空白鍵加速，放開減速', limit: 2.6, done: false, t: 0 };
+  let speed = 0.5, holding = false, goodT = 0;
   const half = 0.105;
+  const center = () => 0.5 + Math.sin(o.t * 2.3 + 1) * 0.22 + Math.sin(o.t * 4.6) * 0.03;
   o.down = () => { holding = true; };
   o.up = () => { holding = false; };
   o.move = () => {};
-  o.key = (k, down) => { if (k === ' ' || k === 'e' || k === 'E') holding = down; };
+  o.key = (k, d) => { if (k === ' ' || k === 'e' || k === 'E') holding = d; };
   o.update = (dt) => {
-    t += dt;
-    totalT += dt;
-    speed = clamp(speed + (holding ? 0.9 : -0.72) * dt, 0, 1);
-    if (t > 5.2 && t < 6.5 && !warned) { warned = true; FX.text(480, 120, '⚠ 熔爐突然升溫！', '#ffb060', 19); Sfx.warn(); }
-    if (t > 6.5 && !surgeDone) { surgeDone = true; boostT = 2.2; }
-    if (boostT > 0) { boostT -= dt; boost = clamp(boost + dt * 2, 0, 1); } else boost = clamp(boost - dt * 2, 0, 1);
-    const c = centerAt(t);
-    const nowIn = speed >= c - half && speed <= c + half;
-    if (nowIn) {
-      goodT += dt; comboT += dt;
-      if (comboT > 0.65) { comboT = 0; addCombo(); }
-    } else {
-      if (inZone) breakCombo();
-      comboT = 0;
-    }
-    inZone = nowIn;
-    segT += dt;
-    if (segT > 0.18) {
-      segT = 0;
-      segs.push({ w: clamp(1 - (speed - c) * 1.8, 0.55, 1.5), good: nowIn });
-      if (segs.length > 46) segs.shift();
-    }
-    o.hud = '拉速 ' + Math.round(speed * 100) + '% · 安全 ' + (goodT / Math.max(0.01, totalT) * 100).toFixed(0) + '%';
+    speed = clamp(speed + (holding ? 0.95 : -0.8) * dt, 0, 1);
+    const c = center();
+    if (speed >= c - half && speed <= c + half) goodT += dt;
   };
-  o.score = () => clamp(goodT / Math.max(0.01, totalT) * 100, 0, 100);
   o.draw = () => {
-    const c = centerAt(t);
-    // furnace
-    ctx.save();
-    const fg = ctx.createLinearGradient(0, 300, 0, 510);
-    fg.addColorStop(0, '#5b6d85'); fg.addColorStop(1, '#2f4058');
-    fillRR(112, 352, 300, 150, 26, fg, INK, 4);
-    fillRR(144, 326, 236, 54, 20, '#8b9cb1', INK, 3);
-    ctx.save(); ctx.beginPath(); ctx.ellipse(262, 352, 112, 30, 0, 0, TAU); ctx.clip();
-    const mg = ctx.createRadialGradient(262, 352, 8, 262, 352, 120);
-    mg.addColorStop(0, '#fff0a0'); mg.addColorStop(0.4, '#ff9b32'); mg.addColorStop(1, '#b23b16');
-    ctx.fillStyle = mg; ctx.fillRect(140, 318, 250, 70); ctx.restore();
-    ctx.beginPath(); ctx.ellipse(262, 352, 112, 30, 0, 0, TAU); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
-    drawFlame(160, 420, 1.2, t, true); drawFlame(360, 430, 1.05, t + 1, false);
-    text('1420°C', 262, 470, 24, '#ffe16b', 'center', '900', '#7a2c10', 5);
-    text('熔融矽', 262, 492, 12, '#ffd6a0', 'center', '700');
-    ctx.restore();
-    // rod segments (drawn as an overlapping column so it reads as one crystal)
-    const baseY = 402;
-    for (let i = 0; i < segs.length; i++) {
-      const sg = segs[i];
-      const y = baseY - i * 6.5;
-      const w = 26 * sg.w;
-      const g = ctx.createLinearGradient(262 - w / 2, 0, 262 + w / 2, 0);
-      if (sg.good) { g.addColorStop(0, '#879bb1'); g.addColorStop(0.42, '#ffffff'); g.addColorStop(1, '#7488a0'); }
-      else { g.addColorStop(0, '#a8423b'); g.addColorStop(0.42, '#ff9a7f'); g.addColorStop(1, '#8f2c27'); }
-      ctx.fillStyle = g;
-      ctx.fillRect(262 - w / 2, y - 4.7, w, 9.6);
-      ctx.fillStyle = 'rgba(255,255,255,.38)';
-      ctx.fillRect(262 - w * 0.2, y - 4.2, Math.max(1.5, w * 0.08), 8.6);
-    }
-    if (segs.length > 1) {
-      ctx.beginPath();
-      for (let i = 0; i < segs.length; i++) {
-        const y = baseY - i * 6.5, w = 26 * segs[i].w;
-        if (i === 0) ctx.moveTo(262 - w / 2, y); else ctx.lineTo(262 - w / 2, y);
-      }
-      for (let i = segs.length - 1; i >= 0; i--) {
-        const y = baseY - i * 6.5, w = 26 * segs[i].w;
-        ctx.lineTo(262 + w / 2, y);
-      }
-      ctx.closePath();
-      ctx.strokeStyle = segs[segs.length - 1].good ? '#586a80' : '#7e2621';
-      ctx.lineWidth = 1.8; ctx.stroke();
-    }
-    if (segs.length > 2) {
-      const topY = baseY - segs.length * 6.5;
-      const topW = 26 * segs[segs.length - 1].w;
-      ctx.save(); ctx.translate(262, topY - 8);
-      ctx.fillStyle = segs[segs.length - 1].good ? '#dbe6f2' : '#ffb3a0';
-      ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(0, 0, topW / 2 + 3, 7, 0, 0, TAU); ctx.fill(); ctx.stroke();
-      drawFace(0, -2, topW * 0.32, inZone ? 'happy' : 'wow');
-      ctx.restore();
-    }
-    // heat waves
-    ctx.save(); ctx.globalAlpha = 0.45; ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = 2;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      for (let k = 0; k <= 20; k++) {
-        const x = 150 + i * 62 + Math.sin(t * 4 + k * 0.5 + i) * 5;
-        const y = 330 - k * 5;
-        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-    // gauge
-    const gx = 700, gy = 128, gw = 208, gh = 330;
-    card(gx, gy, gw, gh, 'rgba(255,255,255,.94)', INK, 16);
-    text('拉速儀表', gx + gw / 2, gy + 22, 15, INK, 'center', '900');
-    const top = gy + 46, bottom = gy + gh - 36;
-    const yOf = (v) => bottom - v * (bottom - top);
-    fillRR(gx + 34, top, 46, bottom - top, 14, '#e4ecf4', INK, 2);
-    const zy1 = yOf(clamp(c + half, 0, 1)), zy2 = yOf(clamp(c - half, 0, 1));
-    fillRR(gx + 34, zy1, 46, Math.max(8, zy2 - zy1), 8, '#79df98', '#2f9e57', 2);
-    for (let i = 0; i <= 4; i++) {
-      const yy = yOf(i / 4);
-      ctx.strokeStyle = 'rgba(43,58,85,.25)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(gx + 26, yy); ctx.lineTo(gx + 90, yy); ctx.stroke();
-      text(String(i * 25), gx + 98, yy, 10, '#5d7187', 'left', '700');
-    }
+    const c = center();
+    const gx = ACX - 44, gy = AT + 44, gw = 88, gh = 100;
+    fillRR(gx, gy, gw, gh, 16, '#e4ecf4', INK, 2);
+    const yOf = (v) => gy + gh - v * gh;
+    fillRR(gx + 14, yOf(clamp(c + half, 0, 1)), 24, Math.max(8, yOf(clamp(c - half, 0, 1)) - yOf(clamp(c + half, 0, 1))), 8, '#79df98', '#2f9e57', 2);
     const ny = yOf(speed);
-    const ng = ctx.createLinearGradient(gx + 90, 0, gx + 184, 0);
-    ng.addColorStop(0, inZone ? '#3ec96b' : '#e85252'); ng.addColorStop(1, inZone ? '#a3f2b9' : '#ffb0a0');
-    fillRR(gx + 90, ny - 9, 92, 18, 9, ng, INK, 2.5);
-    text(Math.round(speed * 100) + '%', gx + 136, ny, 11, '#ffffff', 'center', '900');
-    if (boost > 0.1) text('升溫中！', gx + gw / 2, gy + gh + 16, 13, '#d64545', 'center', '900');
-    else text('按住加速 · 放開減速', gx + gw / 2, gy + gh + 16, 12, '#516980', 'center', '700');
-    // stats
-    const ctr = 510;
-    fillRR(ctr - 92, 102, 184, 58, 14, 'rgba(255,255,255,.9)', INK, 2.5);
-    text('晶棒直徑', ctr, 120, 11, '#5d7187', 'center', '800');
-    text(Math.round(210 * clamp(1 - (speed - c) * 1.8, 0.6, 1.4)) + ' mm', ctr, 142, 20, (speed > c + half || speed < c - half) ? '#c84b4b' : '#2f8f52', 'center', '900');
-    text(inZone ? '安全區內！' : speed > c ? '拉太快，晶棒變細！' : '拉太慢，晶棒變粗！', ctr, 180, 14, inZone ? '#2f8f52' : '#c84b4b', 'center', '800');
-    text('安全區佔比 ' + Math.round(goodT / Math.max(0.01, totalT) * 100) + '%', ctr, 205, 12, '#4e6a84', 'center', '700');
-    // event banner
-    if (t < 6.5 && t > 5.2) {
-      fillRR(380, 226, 200, 30, 12, 'rgba(255,190,90,.95)', '#a86400', 2);
-      text('⚠ 熔爐開始升溫…', 480, 241, 13, '#5c3500', 'center', '900');
-    }
+    fillRR(gx + 46, ny - 8, 34, 16, 8, speed >= c - half && speed <= c + half ? '#3ec96b' : '#e85252', INK, 1.5);
+    text(Math.round(speed * 100) + '%', gx + 63, ny, 9, '#ffffff', 'center', '900');
+    opText('拉速儀表', ACX, AT + 26, 12, '#41586f', 'center', '800');
+    opText(speed >= c - half && speed <= c + half ? '安全區內！' : speed < c ? '太慢，晶棒變粗' : '太快，晶棒變細', ACX, AT + 164, 12, speed >= c - half && speed <= c + half ? '#2f7a45' : '#b5352b', 'center', '800');
+    opText('安全區累積 ' + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + 182, 10, '#5d7187', 'center', '700');
+    // tiny rod
+    ctx.save(); ctx.translate(AL + 42, AT + 116);
+    ctx.fillStyle = '#d6e2ee'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-15, -58, 30, 116, 8) : ctx.rect(-15, -58, 30, 116); ctx.fill(); ctx.stroke();
+    drawFace(0, -48, 10, 'happy');
+    ctx.restore();
   };
+  o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
   return o;
 }
 
-/* ---------------- STEP 03 切切樂 ---------------- */
-function G_slice() {
-  const o = { time: null, over: false, hud: '切片 0/8' };
-  const sawX = 430, target = 56, maxLen = target * 2.3;
-  let len = 0, speed = 62, busy = 0, done = 0;
-  const slices = [];
-  const fly = [];
-  const result = [];
-  const spawnCut = (auto) => {
-    if (busy > 0 || done >= 8) return;
-    busy = 0.55;
-    const err = Math.abs(len - target);
-    const sc = clamp(100 - err / target * 250, 0, 100);
-    const col = sc >= 72 ? '#5bd47e' : sc >= 42 ? '#ffd04a' : '#ef6a5f';
-    result.push(sc);
-    done++;
-    o.hud = '切片 ' + done + '/8';
-    slices.push({ col, sc });
-    fly.push({ x: sawX + len, y: 282, vx: rand(-160, -60), vy: rand(-180, -60), r: 24, rot: 0, t: 0, col });
-    if (sc >= 72) { addCombo(); Sfx.good(); FX.text(sawX + len, 240, pick(['漂亮！', '切得剛剛好！', 'PERFECT！']), '#d9ffe4', 18); }
-    else { breakCombo(); Sfx.bad(); FX.text(sawX + len, 240, err > target ? '太厚了！' : '太薄啦！', '#ffb0a0', 18); }
-    if (auto) FX.text(sawX + len, 215, '自動切下', '#ffb0a0', 13);
-    FX.burst(sawX + len, 282, ['#ffffff', '#ffe16b', col], 12, 150, 'spark');
-    Sfx.slice();
-    len = 0;
-    speed = rand(48, 90) + done * 4.2;
-    if (done >= 8) { o.over = true; }
+/* 3. 切片：抓準時機 */
+function A_slice() {
+  const o = { title: '在綠色區切下', tip: '點擊或按空白鍵，在綠色目標帶切斷', limit: 2.6, done: false, t: 0 };
+  let cutQ = 0, cut = false;
+  const bandC = 0.53, bandW = 0.16;
+  o.down = () => {
+    if (o.done) return;
+    const pos = clamp(o.t / o.limit, 0, 1);
+    cut = true;
+    cutQ = clamp(100 - Math.abs(pos - bandC) / 0.38 * 100, 0, 100);
+    Sfx.slice(); FX.burst(ACX, AT + 104, ['#ffe16b', '#ffffff'], 10, 110, 'spark');
+    o.done = true;
   };
-  o.down = () => { if (busy <= 0) spawnCut(false); };
-  o.move = () => {};
-  o.up = () => {};
-  o.key = (k, down) => { if (down && (k === ' ' || k === 'Enter' || k === 'e' || k === 'E')) { if (busy <= 0) spawnCut(false); } };
-  o.update = (dt) => {
-    if (busy > 0) {
-      busy -= dt;
-      if (busy <= 0) { len = 0; }
-    } else if (done < 8) {
-      len += speed * dt;
-      if (len >= maxLen) spawnCut(true);
-    }
-    for (let i = fly.length - 1; i >= 0; i--) {
-      const f = fly[i]; f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 320 * dt; f.rot += dt * 5;
-      if (f.y > 470) { f.y = 470; f.vy *= -0.25; f.vx *= 0.7; }
-      if (f.t > 1.6) fly.splice(i, 1);
-    }
-  };
-  o.score = () => result.length ? result.reduce((a, b) => a + b, 0) / result.length : 0;
+  o.move = () => {}; o.up = () => {};
+  o.key = (k, d) => { if (d && (k === ' ' || k === 'e' || k === 'E')) o.down(); };
+  o.update = () => {};
   o.draw = () => {
-    // feed belt
-    fillRR(60, 440, 840, 60, 18, 'rgba(120,140,160,.28)', '#8798aa', 2);
-    ctx.save(); ctx.strokeStyle = 'rgba(43,58,85,.35)'; ctx.lineWidth = 2;
-    for (let i = 0; i < 12; i++) {
-      const x = 80 + ((i * 70 + sceneT * 70) % 840);
-      ctx.beginPath(); ctx.moveTo(x, 456); ctx.lineTo(x - 12, 470); ctx.lineTo(x, 484); ctx.stroke();
-    }
-    ctx.restore();
-    // target zone
-    ctx.save(); ctx.setLineDash([9, 7]); ctx.lineWidth = 3; ctx.strokeStyle = '#2f9e57';
-    ctx.beginPath(); ctx.moveTo(sawX + target, 138); ctx.lineTo(sawX + target, 430); ctx.stroke(); ctx.restore();
-    text('目標 56', sawX + target, 124, 13, '#2f7a45', 'center', '900');
-    // ingot
-    const tip = sawX + Math.max(0, len);
-    const ig = ctx.createLinearGradient(0, 228, 0, 336);
-    ig.addColorStop(0, '#f4f8fd'); ig.addColorStop(0.4, '#b9c8da'); ig.addColorStop(0.6, '#879cb4'); ig.addColorStop(1, '#d7e2ee');
-    fillRR(tip, 230, 940 - tip, 106, 16, ig, INK, 3.5);
-    ctx.save(); ctx.globalAlpha = 0.35;
-    for (let i = 0; i < 14; i++) {
-      const x = tip + 12 + i * 34;
-      if (x > 940) break;
-      ctx.strokeStyle = '#6f849c'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, 240); ctx.lineTo(x, 326); ctx.stroke();
-    }
-    ctx.restore();
-    text('← 送料中', 870, 214, 12, '#4d657c', 'right', '800');
-    // current thickness marker
-    if (len > 2) {
-      const col = Math.abs(len - target) < 10 ? '#2f9e57' : Math.abs(len - target) < 24 ? '#d5a300' : '#c84b4b';
-      ctx.save(); ctx.fillStyle = col; ctx.fillRect(tip - 3, 226, 6, 114); ctx.restore();
-      text('厚度 ' + Math.round(len), tip + 14, 216, 13, col, 'left', '900');
-    }
-    // saw
-    ctx.save(); ctx.translate(sawX, 282);
-    ctx.fillStyle = '#5a6d84'; fillRR(-18, -90, 36, 180, 12, '#5a6d84', INK, 3);
-    const spin = sceneT * 18;
-    ctx.save(); ctx.rotate(spin);
-    ctx.fillStyle = '#c9d6e4'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let i = 0; i < 12; i++) {
-      const a = i / 12 * TAU, rr = i % 2 ? 48 : 38;
-      ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(0, 0, 22, 0, TAU); ctx.fillStyle = '#8fd9ff'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-    drawFace(0, 0, 14, 'happy');
-    ctx.restore();
-    // slots
-    for (let i = 0; i < 8; i++) {
-      const x = 284 + i * 56;
-      ctx.beginPath(); ctx.arc(x, 486, 21, 0, TAU);
-      ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fill();
-      ctx.strokeStyle = '#9aabba'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
-      if (slices[i]) {
-        drawWafer(x, 486, 18, { dies: true, grid: 5, tint: slices[i].sc >= 72 ? 'good' : slices[i].sc < 42 ? 'bad' : null, bg: '#eef7ff' });
-        text(String(Math.round(slices[i].sc)), x, 486, 10, '#26364d', 'center', '900');
-      }
-    }
-    // flying slices
-    for (const f of fly) {
-      drawWafer(f.x, f.y, f.r, { dies: true, grid: 5, tint: f.col === '#5bd47e' ? 'good' : f.col === '#ef6a5f' ? 'bad' : null, rot: f.rot, bg: '#eef7ff' });
-    }
-    text('點擊 / 空白鍵：在綠色目標線切下！', 480, 522, 14, INK, 'center', '800');
+    const pos = clamp(o.t / o.limit, 0, 1);
+    const x0 = AL + 26, x1 = AL + AW - 24, yy = AT + 108;
+    fillRR(x0, yy - 22, x1 - x0, 44, 14, 'rgba(150,170,190,.28)', '#8a9caf', 2);
+    text('切', x1 + 2, yy, 20, INK, 'center', '900');
+    fillRR(lerp(x0, x1, bandC - bandW / 2), yy - 30, (x1 - x0) * bandW, 60, 8, 'rgba(70,207,116,.6)', '#2f9e57', 1.5);
+    const px = lerp(x0, x1, pos);
+    ctx.fillStyle = '#e85252'; ctx.fillRect(px - 3, yy - 36, 6, 72);
+    text('目標 56', lerp(x0, x1, bandC), yy + 42, 10, '#2f7a45', 'center', '800');
+    if (cut) opText(cutQ >= 70 ? '漂亮的一刀！' : '厚度不太對…', ACX, AT + 160, 13, cutQ >= 70 ? '#2f7a45' : '#b5352b', 'center', '800');
+    else opText('厚度偏差越小，品質越高', ACX, AT + 160, 12, '#5d7187', 'center', '700');
   };
+  o.score = () => cut ? cutQ : 0;
   return o;
 }
 
-/* ---------------- STEP 04 晶圓美容師 ---------------- */
-function G_polish() {
-  const o = { time: 16, over: false, hud: '平坦 0%' };
-  const cx = 480, cy = 312, R = 184, N = 14;
+/* 4. 研磨：拖曳磨亮 */
+function A_polish() {
+  const o = { title: '拖曳研磨墊', tip: '按住並移動，把粗糙表面全部磨亮', limit: 2.9, done: false, t: 0 };
+  const cx = ACX, cy = AT + 102, R = 74, N = 8;
   const cells = [];
-  const step = R * 1.78 / N;
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const x = cx - R * 0.89 + (i + 0.5) * step;
-      const y = cy - R * 0.89 + (j + 0.5) * step;
-      if (Math.hypot(x - cx, y - cy) < R * 0.92) cells.push({ x, y, rough: 1, hue: (i * 27 + j * 41) % 360, size: step * 0.86 });
-    }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = cx - R + (i + 0.5) * (R * 2 / N), y = cy - R + (j + 0.5) * (R * 2 / N);
+    if (dist(x, y, cx, cy) < R * 0.94) cells.push({ x, y, rough: 1 });
   }
-  const pad = { x: cx, y: cy, down: false, px: cx, py: cy, angle: 0 };
-  let t = 0, doneT = 0, comboT = 0;
+  const pad = { x: cx, y: cy, down: false, lx: cx, ly: cy };
   const ratio = () => cells.reduce((a, c) => a + (c.rough <= 0.05 ? 1 : 0), 0) / Math.max(1, cells.length);
   o.down = (x, y) => { pad.down = true; pad.x = x; pad.y = y; };
   o.move = (x, y) => { pad.x = x; pad.y = y; };
-  o.up = () => { pad.down = false; pad.px = pad.x; pad.py = pad.y; };
-  o.key = (k, down) => { if (down && k === ' ') pad.down = !pad.down; };
+  o.up = () => { pad.down = false; pad.lx = pad.x; pad.ly = pad.y; };
+  o.key = () => {};
   o.update = (dt) => {
-    t += dt;
-    const moved = Math.hypot(pad.x - pad.px, pad.y - pad.py);
+    const moved = Math.hypot(pad.x - pad.lx, pad.y - pad.ly);
     if (pad.down && moved > 0.7) {
       for (const c of cells) {
         if (c.rough <= 0) continue;
         const d = dist(pad.x, pad.y, c.x, c.y);
-        if (d < 54) {
-          c.rough = Math.max(0, c.rough - dt * 3.3 * (1 - d / 72));
-          if (c.rough <= 0.05 && Math.random() < 0.18) FX.burst(c.x, c.y, ['#ffffff', 'hsl(' + c.hue + ',80%,75%)'], 3, 60, 'spark');
-        }
+        if (d < 40) c.rough = Math.max(0, c.rough - dt * 3.0 * (1 - d / 48));
       }
-      comboT += dt;
-      if (comboT > 0.55) { comboT = 0; addCombo(); }
-      if (Math.random() < 0.5) FX.burst(pad.x + rand(-30, 30), pad.y + rand(-30, 30), ['#ffffff', '#bfeaff'], 2, 70, 'spark');
-      Sfx.beep(rand(700, 1100), 0.03, 'sine', 0.035);
-    } else comboT = 0;
-    pad.px = pad.x; pad.py = pad.y;
-    pad.angle += dt * (pad.down ? 5 : 1);
-    const r = ratio();
-    o.hud = '平坦 ' + Math.round(r * 100) + '%';
-    if (r >= 0.999) { if (doneT === 0) { Sfx.perfect(); FX.flash('255,255,220'); } doneT += dt; if (doneT > 0.7) o.over = true; }
+      if (Math.random() < 0.4) FX.burst(pad.x + rand(-15, 15), pad.y + rand(-15, 15), ['#ffffff', '#bfeaff'], 2, 60, 'spark');
+    }
+    pad.lx = pad.x; pad.ly = pad.y;
+    if (ratio() >= 0.999) o.done = true;
   };
-  o.score = () => ratio() * 100;
   o.draw = () => {
-    drawWafer(cx, cy, R, { dies: false, bg: '#eef7ff' });
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.94, 0, TAU); ctx.clip();
+    drawWafer(cx, cy, R, { dies: false, bg: 'transparent' });
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.95, 0, TAU); ctx.clip();
     for (const c of cells) {
       if (c.rough > 0.05) {
-        ctx.globalAlpha = 0.2 + c.rough * 0.65;
-        fillRR(c.x - c.size / 2, c.y - c.size / 2, c.size, c.size, 4, '#69747f');
-        ctx.globalAlpha = 0.18 * c.rough;
-        fillRR(c.x - c.size * 0.32, c.y - c.size * 0.32, c.size * 0.55, c.size * 0.4, 3, '#3d4652');
+        ctx.globalAlpha = 0.2 + c.rough * 0.6;
+        ctx.fillStyle = '#69747f';
+        ctx.beginPath(); ctx.arc(c.x, c.y, 4.4, 0, TAU); ctx.fill();
       } else {
-        ctx.globalAlpha = 0.22;
-        fillRR(c.x - c.size / 2, c.y - c.size / 2, c.size, c.size, 4, 'hsl(' + c.hue + ',80%,68%)');
-        ctx.globalAlpha = 0.45;
-        ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(c.x - c.size * 0.3, c.y + c.size * 0.25); ctx.lineTo(c.x + c.size * 0.18, c.y - c.size * 0.28); ctx.stroke();
+        ctx.globalAlpha = 0.35; ctx.fillStyle = '#bff0ff';
+        ctx.fillRect(c.x - 3, c.y - 3, 6, 6);
       }
     }
     ctx.restore();
-    ctx.save(); ctx.globalAlpha = 0.7; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(cx, cy, R * 0.84, Math.PI * 1.08, Math.PI * 1.55); ctx.stroke(); ctx.restore();
-    text('平坦面積 ' + Math.round(ratio() * 100) + '%', cx, 96, 16, '#2f6c8a', 'center', '900');
-    text('按住並拖動研磨墊，原地不動沒有效果！', cx, 518, 13, INK, 'center', '700');
-    if (pad.x > 60 && pad.x < 900 && pad.y > 90 && pad.y < 520) {
+    if (pad.x > AL && pad.x < AL + AW && pad.y > AT && pad.y < AT + AH) {
       ctx.save(); ctx.translate(pad.x, pad.y);
-      if (!pad.down) ctx.globalAlpha = 0.68;
-      else { ctx.globalAlpha = 0.25; ctx.fillStyle = '#8fd9ff'; ctx.beginPath(); ctx.arc(0, 0, 54, 0, TAU); ctx.fill(); }
-      ctx.save(); ctx.rotate(pad.angle);
-      const pg = ctx.createRadialGradient(-14, -16, 5, 0, 0, 48);
-      pg.addColorStop(0, '#ffffff'); pg.addColorStop(0.6, '#9fe3ff'); pg.addColorStop(1, '#3ba6df');
-      ctx.fillStyle = pg; ctx.strokeStyle = INK; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(0, 0, 45, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 3;
-      for (let i = 0; i < 6; i++) {
-        const a = i / 6 * TAU;
-        ctx.beginPath(); ctx.moveTo(Math.cos(a) * 12, Math.sin(a) * 12); ctx.lineTo(Math.cos(a) * 34, Math.sin(a) * 34); ctx.stroke();
-      }
-      ctx.restore();
-      drawFace(0, 0, 25, pad.down ? 'work' : 'happy');
+      ctx.globalAlpha = pad.down ? 1 : 0.7;
+      const g = ctx.createRadialGradient(-10, -10, 3, 0, 0, 32);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#9fe3ff'); g.addColorStop(1, '#3ba6df');
+      ctx.fillStyle = g; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 30, 0, TAU); ctx.fill(); ctx.stroke();
+      drawFace(0, 0, 16, pad.down ? 'work' : 'happy');
       ctx.restore();
     }
+    opText('平坦 ' + Math.round(ratio() * 100) + '%　·　要移動才有效果', ACX, AT + AH - 8, 11, INK, 'center', '800');
   };
+  o.score = () => ratio() * 100;
   return o;
 }
 
-/* ---------------- STEP 05 烤箱溫度大挑戰 ---------------- */
-function G_thermal() {
-  const o = { time: 18, over: false, hud: '三區升溫中' };
-  const zones = [];
-  const zx = [128, 386, 644], zw = 214, zy = 188, zh = 172;
-  for (let i = 0; i < 3; i++) zones.push({ t: rand(972, 1028), decay: rand(6, 10), heat: 0, cold: 0, good: 0 });
-  let elapsed = 0, decayT = 0, nextEvent = 5.4, eventState = 0, warnT = 0, coldZone = 0, coldT = 0, comboT = 0;
+/* 5. 氧化：三區溫控 */
+function A_thermal() {
+  const o = { title: '三區溫度維持', tip: '點擊區域或按 1、2、3 加熱 +45°C', limit: 3.0, done: false, t: 0 };
+  const zones = [0, 1, 2].map(() => ({ t: rand(990, 1010), decay: rand(18, 26), good: 0, heat: 0 }));
+  const xs = [AL + 48, AL + 171, AL + 294], w = 92, y = AT + 48, h = 104;
   const inRange = (z) => z.t >= 970 && z.t <= 1030;
-  const heat = (i) => {
-    const z = zones[i];
-    z.t = Math.min(1180, z.t + 28);
-    z.heat = 1;
-    Sfx.beep(300 + i * 90, 0.08, 'square', 0.09, 520 + i * 90);
-    FX.burst(zx[i] + zw / 2, zy + zh - 18, ['#ffb347', '#ffe16b'], 8, 90);
+  const heat = (i) => { zones[i].t = Math.min(1120, zones[i].t + 45); zones[i].heat = 1; Sfx.beep(400 + i * 80, 0.05, 'square', 0.06, 560); };
+  o.down = (x, y2) => {
+    for (let i = 0; i < 3; i++) if (x >= xs[i] && x <= xs[i] + w && y2 >= y && y2 <= y + h) { heat(i); return; }
   };
-  o.down = (x, y) => {
-    for (let i = 0; i < 3; i++) {
-      if (x >= zx[i] && x <= zx[i] + zw && y >= zy && y <= zy + zh) { heat(i); return; }
-    }
-  };
-  o.move = () => {};
-  o.up = () => {};
-  o.key = (k, down) => {
-    if (!down) return;
-    if (k === '1') heat(0);
-    else if (k === '2') heat(1);
-    else if (k === '3') heat(2);
-  };
+  o.move = () => {}; o.up = () => {};
+  o.key = (k, d) => { if (!d) return; if (k === '1') heat(0); else if (k === '2') heat(1); else if (k === '3') heat(2); };
   o.update = (dt) => {
-    elapsed += dt;
-    decayT += dt;
-    if (decayT > 3) {
-      decayT = 0;
-      zones.forEach((z) => { z.decay = rand(5.5, 13); });
-    }
-    if (eventState === 0 && elapsed > nextEvent) { eventState = 1; warnT = 1.3; coldZone = randi(0, 2); Sfx.warn(); }
-    if (eventState === 1) {
-      warnT -= dt;
-      if (warnT <= 0) { eventState = 2; coldT = 2.8; zones[coldZone].cold = 2.8; FX.text(zx[coldZone] + zw / 2, zy - 16, '冷氣流！', '#5db8ff', 20); Sfx.bad(); }
-    } else if (eventState === 2) {
-      coldT -= dt;
-      if (coldT <= 0) { eventState = 0; nextEvent = elapsed + 5.6; }
-    }
-    let all = true;
-    zones.forEach((z, i) => {
-      const cold = z.cold > 0;
-      z.t -= z.decay * (cold ? 2.2 : 1) * dt;
-      z.t = clamp(z.t, 500, 1180);
-      z.cold = Math.max(0, z.cold - dt);
-      z.heat = Math.max(0, z.heat - dt * 2.4);
-      if (inRange(z)) z.good += dt; else all = false;
+    zones.forEach((z) => {
+      z.t -= z.decay * dt; z.t = clamp(z.t, 800, 1120);
+      z.heat = Math.max(0, z.heat - dt * 3);
+      if (inRange(z)) z.good += dt;
     });
-    if (all) {
-      comboT += dt;
-      if (comboT > 0.7) { comboT = 0; addCombo(); }
-      o.hud = '三區溫度完美！';
-    } else {
-      comboT = 0;
-      let n = 0; zones.forEach((z) => { if (inRange(z)) n++; });
-      o.hud = '達標 ' + n + '/3 區';
-    }
-  };
-  o.score = () => {
-    const avg = zones.reduce((a, z) => a + z.good / Math.max(0.01, elapsed), 0) / 3;
-    return clamp(avg * 100, 0, 100);
   };
   o.draw = () => {
-    const ox = 76, oy = 136, ow = 808, oh = 320;
-    ctx.save(); ctx.globalAlpha = 0.2; ctx.fillStyle = INK;
-    fillRR(ox, oy + 12, ow, oh, 26, INK); ctx.restore();
-    const shell = ctx.createLinearGradient(0, oy, 0, oy + oh);
-    shell.addColorStop(0, '#ffffff'); shell.addColorStop(1, '#cfdae7');
-    fillRR(ox, oy, ow, oh, 26, shell, INK, 4);
-    fillRR(ox + 12, oy + 12, ow - 24, oh - 60, 18, '#7b8ea4', INK, 3);
-    text('大型烘烤爐', 480, 158, 15, '#3d4d63', 'center', '900');
     zones.forEach((z, i) => {
-      const x = zx[i], y = zy;
       const ok = inRange(z);
-      const cold = z.cold > 0;
-      const bg = ctx.createLinearGradient(0, y, 0, y + zh);
-      if (cold) { bg.addColorStop(0, '#d9f3ff'); bg.addColorStop(1, '#6ab5e8'); }
-      else if (ok) { bg.addColorStop(0, '#fff4c9'); bg.addColorStop(1, '#ffb347'); }
-      else if (z.t < 970) { bg.addColorStop(0, '#dceeff'); bg.addColorStop(1, '#86b7d9'); }
-      else { bg.addColorStop(0, '#ffe0d0'); bg.addColorStop(1, '#e57b5b'); }
-      fillRR(x, y, zw, zh, 14, bg, INK, 3.5);
-      // horizontal temperature gauge
-      const tOf = (temp) => x + 22 + clamp((temp - 850) / 300, 0, 1) * (zw - 44);
-      fillRR(x + 22, y + 120, zw - 44, 11, 5, 'rgba(255,255,255,.55)');
-      fillRR(tOf(970), y + 120, Math.max(3, tOf(1030) - tOf(970)), 11, 5, '#46cf74');
-      ctx.fillStyle = ok ? '#2f7a45' : cold ? '#16628f' : '#b5352b';
-      ctx.fillRect(tOf(z.t) - 2, y + 114, 4, 23);
-      text(Math.round(z.t) + '°', x + zw / 2, y + 58, 38, ok ? '#2f7a45' : cold ? '#16628f' : '#9c3227', 'center', '900', '#ffffff', 5);
-      text('區域 ' + (i + 1), x + 20, y + 22, 12, 'rgba(43,58,85,.72)', 'left', '900');
-      text(ok ? '合格' : z.t < 970 ? '太冷' : '太熱', x + zw - 20, y + 22, 12, ok ? '#2f7a45' : '#9c3227', 'right', '900');
-      text('目標 970〜1030°C', x + zw / 2, y + 96, 9, 'rgba(43,58,85,.62)', 'center', '700');
-      // heat flames
-      for (let k = 0; k < 4; k++) drawFlame(x + 34 + k * (zw - 68) / 3, y + zh - 12, 0.55 + z.heat * 0.35, sceneT * 2 + k + i, z.heat > 0.4);
-      if (cold) {
-        ctx.save(); ctx.globalAlpha = 0.9; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
-        for (let k = 0; k < 2; k++) {
-          const sx = k === 0 ? x + 28 : x + zw - 28, sy = y + 62 + Math.sin(sceneT * 3 + k) * 4;
-          ctx.beginPath(); ctx.moveTo(sx - 7, sy); ctx.lineTo(sx + 7, sy); ctx.moveTo(sx, sy - 7); ctx.lineTo(sx, sy + 7); ctx.moveTo(sx - 5, sy - 5); ctx.lineTo(sx + 5, sy + 5); ctx.moveTo(sx + 5, sy - 5); ctx.lineTo(sx - 5, sy + 5); ctx.stroke();
-        }
-        ctx.restore();
-      }
-      text('達標 ' + Math.round(z.good / Math.max(0.01, elapsed) * 100) + '%', x + zw / 2, y + zh - 22, 10, 'rgba(43,58,85,.7)', 'center', '800');
+      fillRR(xs[i], y, w, h, 12, ok ? '#fff4c9' : '#e9f2fa', ok ? '#2f9e57' : '#8aa0b2', 2.5);
+      text('區 ' + (i + 1), xs[i] + 13, y + 14, 10, '#5d7187', 'left', '800');
+      text(Math.round(z.t) + '°', xs[i] + w / 2, y + 40, 21, ok ? '#2f7a45' : '#b5352b', 'center', '900');
+      const barY = y + 62;
+      fillRR(xs[i] + 12, barY, w - 24, 8, 4, '#d7e1e9');
+      fillRR(xs[i] + 12, barY, (w - 24) * clamp((z.t - 900) / 220, 0, 1), 8, 4, ok ? '#3ec96b' : '#e85252');
+      for (let k = 0; k < 3; k++) drawFlame(xs[i] + 20 + k * 22, y + h - 10, 0.36 + z.heat * 0.2, sceneT * 2 + k + i, z.heat > 0.4);
+      text('達標 ' + Math.round(z.good / Math.max(0.01, o.t) * 100) + '%', xs[i] + w / 2, y + h - 22, 9, '#5d7187', 'center', '700');
     });
-    drawFace(480, 420, 22, zones.every(inRange) ? 'happy' : zones.some((z) => z.t > 1080) ? 'wow' : 'sad');
-    // footer info
-    fillRR(300, 470, 360, 38, 13, 'rgba(255,255,255,.86)', INK, 2);
-    text('目標 970〜1030°C　點區域 / 按 1、2、3 加熱 +28°C', 480, 489, 12, INK, 'center', '800');
-    if (eventState === 1) {
-      fillRR(342, 94, 276, 30, 12, 'rgba(255,210,120,.96)', '#a86400', 2);
-      text('❄ 冷氣流逼近區域 ' + (coldZone + 1) + '！', 480, 109, 13, '#5c3500', 'center', '900');
-    } else if (eventState === 2) {
-      text('❄ 區域 ' + (coldZone + 1) + ' 降溫加倍！', 480, 104, 14, '#16628f', 'center', '900');
-    }
-  };
-  return o;
-}
-
-/* ---------------- STEP 06 均勻抹醬大作戰 ---------------- */
-function G_coating() {
-  const o = { time: 13, over: false, hud: '對準中心滴下' };
-  const cx = 480, cy = 338, R = 148;
-  let phase = 'aim', aimT = 5, dropScore = 0, spin = 0, spinT = 8, goodT = 0, t = 0, nozzleX = 480;
-  let dropAnim = 0, dropX = 480, comboT = 0;
-  const targetMin = 2600, targetMax = 3400;
-  function doDrop() {
-    if (phase !== 'aim') return;
-    const err = Math.abs(nozzleX - cx);
-    dropScore = clamp(100 - err / 170 * 100, 0, 100);
-    dropAnim = 0.45; dropX = nozzleX;
-    phase = 'spin';
-    o.time = 8; o.timeMax = 8;
-    o.hud = '轉速 0 rpm';
-    FX.burst(cx, cy - 10, ['#9fe38a', '#d8ffcc'], 14, 130);
-    Sfx.drop();
-    if (dropScore > 75) { addCombo(); FX.text(cx, cy - 70, '滴得漂亮！', '#d4ffc4', 20); }
-    else { breakCombo(); FX.text(cx, cy - 70, dropScore > 40 ? '有點偏…' : '偏太多了！', '#ffd0a0', 18); }
-  }
-  o.down = (x, y) => {
-    if (phase === 'aim') doDrop();
-    else if (phase === 'spin') {
-      spin = Math.min(4600, spin + 600);
-      comboT += 0.4;
-      FX.burst(cx + rand(-60, 60), cy + rand(-60, 60), ['#a7e68f', '#ffffff'], 3, 80);
-      Sfx.beep(360 + spin * 0.12, 0.04, 'sine', 0.05, 420 + spin * 0.12);
-      if (spin >= targetMin && spin <= targetMax && comboT >= 0.5) { comboT = 0; addCombo(); }
-    }
-  };
-  o.move = () => {};
-  o.up = () => {};
-  o.key = (k, down) => {
-    if (!down) return;
-    if (k === ' ' || k === 'Enter' || k === 'e' || k === 'E') {
-      if (phase === 'aim') doDrop();
-      else { spin = Math.min(4600, spin + 600); comboT += 0.4; if (spin >= targetMin && spin <= targetMax && comboT >= 0.5) { comboT = 0; addCombo(); } }
-    }
-  };
-  o.onTimeout = () => {
-    if (phase === 'aim') doDrop();
-    else o.over = true;
-  };
-  o.update = (dt) => {
-    t += dt;
-    if (phase === 'aim') {
-      aimT -= dt;
-      nozzleX = cx + Math.sin(t * (1.55 + (5 - aimT) * 0.06)) * 172;
-      if (aimT <= 0) doDrop();
-    } else if (phase === 'spin') {
-      spin *= Math.pow(0.52, dt);
-      spin = Math.max(0, spin - 28 * dt);
-      spinT -= dt;
-      if (spin >= targetMin && spin <= targetMax) goodT += dt;
-      o.hud = '轉速 ' + Math.round(spin) + ' rpm';
-      if (spinT <= 0) { o.over = true; }
-    }
-    if (dropAnim > 0) dropAnim -= dt;
+    opText('目標 970〜1030°C　·　三區都要顧', ACX, AT + AH - 6, 11, INK, 'center', '800');
   };
   o.score = () => {
-    const ratio = goodT / Math.max(0.01, 8);
-    return clamp(0.35 * dropScore + 0.65 * ratio * 100, 0, 100);
-  };
-  o.draw = () => {
-    // rail and nozzle
-    fillRR(236, 108, 488, 16, 8, '#8a9bb0', INK, 2.5);
-    const nx = nozzleX;
-    ctx.save(); ctx.translate(nx, 124);
-    fillRR(-15, 0, 30, 34, 8, '#c9d7e5', INK, 3);
-    text('▼', 0, 44, 20, '#4e9cd6', 'center', '900');
-    drawFace(0, 16, 9, 'happy');
-    ctx.restore();
-    // wafer
-    drawWafer(cx, cy, R, { dies: false, bg: '#eef7ff' });
-    // target center ring
-    ctx.save(); ctx.strokeStyle = phase === 'aim' ? '#2f9e57' : 'rgba(80,120,150,.4)'; ctx.lineWidth = 3; ctx.setLineDash([7, 6]);
-    ctx.beginPath(); ctx.arc(cx, cy, 30, 0, TAU); ctx.stroke(); ctx.restore();
-    // coating film
-    const spread = phase === 'aim' ? 6 + (dropAnim > 0 ? (1 - dropAnim / 0.45) * 34 : 0) : 42 + clamp(spin / 3400, 0, 1.15) * 128;
-    const wetGood = spin >= targetMin && spin <= targetMax;
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.94, 0, TAU); ctx.clip();
-    const fg = ctx.createRadialGradient(cx - 30, cy - 40, 8, cx, cy, Math.max(20, spread));
-    fg.addColorStop(0, wetGood ? '#b7f08d' : '#d6f5b8');
-    fg.addColorStop(0.6, wetGood ? '#7ed47a' : '#9bd87d');
-    fg.addColorStop(1, 'rgba(120,210,110,.32)');
-    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(cx, cy, spread, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2;
-    for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(cx, cy, spread * i / 3.4, 0, TAU); ctx.stroke(); }
-    ctx.restore();
-    // falling droplet
-    if (dropAnim > 0) {
-      const k = 1 - dropAnim / 0.45;
-      const dy = lerp(158, cy, k);
-      ctx.fillStyle = '#9fe38a'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(dropX, dy, 8, 11, 0, 0, TAU); ctx.fill(); ctx.stroke();
-    }
-    if (phase === 'aim') {
-      text('第 1 階段：對準晶圓中心，點擊滴下光阻', cx, 182, 15, INK, 'center', '800');
-      text('噴嘴會越來越快！', cx, 204, 12, '#6b7f92', 'center', '700');
-      text('偏離中心 ' + Math.round(Math.abs(nozzleX - cx)) + ' px', cx, 468, 13, Math.abs(nozzleX - cx) < 32 ? '#2f7a45' : '#8a6400', 'center', '800');
-      fillRR(354, 444, 252, 10, 5, '#dfe8f1');
-      fillRR(480 - Math.min(172, Math.abs(nozzleX - cx)) * 1.1, 444, Math.min(172, Math.abs(nozzleX - cx)) * 2.2, 10, 5, Math.abs(nozzleX - cx) < 32 ? '#2f9e57' : '#e8a33d');
-    } else {
-      text('第 2 階段：連點加速，維持 2600〜3400 rpm！', cx, 182, 14, INK, 'center', '800');
-      // rpm gauge
-      const gx = 706, gy = 142, gw = 190, gh = 300;
-      card(gx, gy, gw, gh, 'rgba(255,255,255,.93)', INK, 15);
-      text('轉速表', gx + gw / 2, gy + 20, 13, INK, 'center', '900');
-      text(Math.round(spin), gx + gw / 2, gy + 68, 38, wetGood ? '#2f8f52' : '#c84b4b', 'center', '900');
-      text('rpm', gx + gw / 2, gy + 96, 12, '#60758b', 'center', '700');
-      const top = gy + 118, bottom = gy + 236;
-      fillRR(gx + 34, top, 34, bottom - top, 10, '#e3ebf4', INK, 2);
-      const y1 = bottom - clamp(targetMax / 4600, 0, 1) * (bottom - top);
-      const y2 = bottom - clamp(targetMin / 4600, 0, 1) * (bottom - top);
-      fillRR(gx + 34, y1, 34, y2 - y1, 6, '#7bd996', '#2f9e57', 2);
-      const yy = bottom - clamp(spin / 4600, 0, 1) * (bottom - top);
-      ctx.fillStyle = wetGood ? '#2f9e57' : '#e85252'; ctx.fillRect(gx + 22, yy - 3, 58, 6);
-      text('2600〜3400', gx + gw / 2, gy + 260, 11, '#2f7a45', 'center', '800');
-      text('目標區間', gx + gw / 2, gy + 278, 10, '#6a7f93', 'center', '700');
-      text('快速連點！', cx, 468, 15, '#2f7a45', 'center', '900');
-    }
-    // phase dots
-    for (let i = 0; i < 2; i++) {
-      ctx.beginPath(); ctx.arc(448 + i * 26, 508, 6, 0, TAU);
-      ctx.fillStyle = (phase === 'aim' ? 0 : 1) >= i ? '#2f9e57' : '#c8d5e1'; ctx.fill();
-    }
+    const g = zones.reduce((a, z) => a + z.good / Math.max(0.01, o.t), 0) / 3;
+    return clamp(g * 100, 0, 100);
   };
   return o;
 }
 
-/* ---------------- STEP 07 印花大師 ---------------- */
-function G_exposure() {
-  const o = { time: 10, over: false, hud: '第 1/3 層' };
-  const cx = 512, cy = 330, R = 142;
-  let layer = 0;
-  const layerErrs = [];
-  let ox = rand(-34, 34), oy = rand(-30, 30);
-  let drag = false, dragX = 0, dragY = 0, startOx = 0, startOy = 0;
-  let t = 0, busy = 0, errShown = 0, flashT = 0;
-  const driftSeed = rand(0, 10);
-  function expose() {
-    if (busy > 0 || o.over) return;
-    const err = Math.hypot(ox, oy);
-    const sc = clamp(100 - err * 3.5, 0, 100);
-    layerErrs.push(sc);
-    FX.flash('190,140,255');
-    FX.burst(cx, cy, ['#c7a4ff', '#ffffff', '#9d7bff'], 20, 190, 'star');
-    Sfx.beep(420, 0.12, 'sawtooth', 0.12, 1200);
-    Sfx.beep(880, 0.18, 'sine', 0.14, 1320);
-    if (sc >= 72) { addCombo(); FX.text(cx, cy - 60, '對準！', '#e2d0ff', 22); }
-    else { breakCombo(); FX.text(cx, cy - 60, sc >= 42 ? '差一點點…' : '偏太多了！', '#ffc0b0', 20); }
-    flashT = 0.4;
-    if (layer >= 2) { o.over = true; return; }
-    layer++;
-    ox = rand(-32, 32); oy = rand(-28, 28);
-    o.time = 10; o.timeMax = 10;
-    o.hud = '第 ' + (layer + 1) + '/3 層';
-    busy = 0.55;
-    FX.text(cx, 110, '第 ' + (layer + 1) + ' 層開始！', '#6a3fbf', 18);
-  }
-  o.down = (x, y) => {
-    if (busy > 0 || o.over) return;
-    if (dist(x, y, cx, cy) < R + 90) {
-      drag = true; dragX = x; dragY = y; startOx = ox; startOy = oy;
-    }
+/* 6. 塗佈：連點加速 */
+function A_coating() {
+  const o = { title: '連點提高轉速', tip: '快速點擊／按空白鍵，維持 2600〜3400 rpm', limit: 2.6, done: false, t: 0 };
+  let spin = 1400, goodT = 0, lastClick = 0;
+  const targetMin = 2600, targetMax = 3400;
+  const add = () => { spin = Math.min(4300, spin + 520); lastClick = o.t; Sfx.beep(360 + spin * 0.09, 0.03, 'sine', 0.05, 500 + spin * 0.1); };
+  o.down = () => { if (!o.done) add(); };
+  o.move = () => {}; o.up = () => {};
+  o.key = (k, d) => { if (d && (k === ' ' || k === 'e' || k === 'E')) add(); };
+  o.update = (dt) => {
+    spin = Math.max(0, spin - spin * 0.55 * dt - 35 * dt);
+    if (spin >= targetMin && spin <= targetMax) goodT += dt;
   };
+  o.draw = () => {
+    const good = spin >= targetMin && spin <= targetMax;
+    const cx = AL + 112, cy = AT + 100, R = 61;
+    drawWafer(cx, cy, R, { dies: false, bg: 'transparent' });
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, 0, TAU); ctx.clip();
+    ctx.globalAlpha = clamp(spin / 3400, 0, 1) * 0.85;
+    ctx.fillStyle = good ? '#9be88a' : '#b8e99a';
+    ctx.beginPath(); ctx.arc(cx, cy, 12 + clamp(spin / 3600, 0, 1) * 55, 0, TAU); ctx.fill();
+    ctx.restore();
+    text(Math.round(spin) + ' rpm', cx, cy, 14, good ? '#2f7a45' : '#b5352b', 'center', '900', '#ffffff', 3);
+    const gx = AL + 230, gy = AT + 32, gw = 146, gh = 120;
+    fillRR(gx, gy, gw, gh, 14, '#eef5fb', INK, 2);
+    text('轉速表', gx + gw / 2, gy + 18, 11, '#5d7187', 'center', '800');
+    const top = gy + 34, bottom = gy + gh - 18;
+    fillRR(gx + 22, top, 30, bottom - top, 8, '#e1e9f1');
+    const y1 = bottom - targetMax / 4300 * (bottom - top), y2 = bottom - targetMin / 4300 * (bottom - top);
+    fillRR(gx + 22, y1, 30, y2 - y1, 8, '#54d47a', '#2f9e57', 1);
+    const yy = bottom - spin / 4300 * (bottom - top);
+    ctx.fillStyle = good ? '#2f7a45' : '#e85252'; ctx.fillRect(gx + 16, yy - 2, 42, 4);
+    text('2600〜3400', gx + 108, gy + 56, 9, '#2f7a45', 'center', '800');
+    text('目標', gx + 108, gy + 72, 9, '#6a7f93', 'center', '700');
+    text('快速連點！', ACX, AT + AH - 7, 11, good ? '#2f7a45' : INK, 'center', '900');
+  };
+  o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
+  return o;
+}
+
+/* 7. 曝光：拖曳對準 */
+function A_exposure() {
+  const o = { title: '拖曳光罩對準', tip: '把紫色十字對到白色十字，誤差越小越好', limit: 3.0, done: false, t: 0 };
+  const cx = AL + 118, cy = AT + 98;
+  let ox = rand(-30, 30), oy = rand(-25, 25), drag = false, lx = 0, ly = 0, hold = 0, best = 999;
+  const errOf = () => Math.hypot(ox, oy);
+  o.down = (x, y) => { if (!inArea(x, y)) return; drag = true; lx = x; ly = y; };
   o.move = (x, y) => {
-    if (!drag || busy > 0) return;
-    ox = clamp(startOx + (x - dragX), -54, 54);
-    oy = clamp(startOy + (y - dragY), -54, 54);
+    if (!drag) return;
+    ox = clamp(ox + (x - lx), -48, 48);
+    oy = clamp(oy + (y - ly), -48, 48);
+    lx = x; ly = y;
   };
   o.up = () => { drag = false; };
-  o.key = (k, down) => {
-    if (down && (k === 'Enter' || k === 'e' || k === 'E')) { expose(); return; }
-    if (!down || busy > 0) return;
-    const step = keys['Shift'] ? 2 : 7;
-    if (k === 'ArrowLeft' || k === 'a' || k === 'A') ox = clamp(ox - step, -54, 54);
-    if (k === 'ArrowRight' || k === 'd' || k === 'D') ox = clamp(ox + step, -54, 54);
-    if (k === 'ArrowUp' || k === 'w' || k === 'W') oy = clamp(oy - step, -54, 54);
-    if (k === 'ArrowDown' || k === 's' || k === 'S') oy = clamp(oy + step, -54, 54);
+  o.key = (k, d) => {
+    if (!d) return;
+    const step = keys['Shift'] ? 1 : 5;
+    if (k === 'ArrowLeft' || k === 'a' || k === 'A') ox = clamp(ox - step, -48, 48);
+    if (k === 'ArrowRight' || k === 'd' || k === 'D') ox = clamp(ox + step, -48, 48);
+    if (k === 'ArrowUp' || k === 'w' || k === 'W') oy = clamp(oy - step, -48, 48);
+    if (k === 'ArrowDown' || k === 's' || k === 'S') oy = clamp(oy + step, -48, 48);
+    if (k === ' ' || k === 'Enter') { /* 停住即可 */ }
   };
-  o.onTimeout = () => { if (busy <= 0) expose(); };
   o.update = (dt) => {
-    t += dt;
-    if (busy > 0) busy -= dt;
-    if (flashT > 0) flashT -= dt;
     if (!drag) {
-      ox += Math.sin(t * 0.9 + driftSeed) * 5.5 * dt;
-      oy += Math.sin(t * 1.27 + driftSeed * 2) * 4.5 * dt;
-      ox = clamp(ox, -54, 54); oy = clamp(oy, -54, 54);
+      ox += Math.sin(o.t * 1.8) * 3.5 * dt;
+      oy += Math.sin(o.t * 2.3) * 2.5 * dt;
     }
-    errShown = Math.hypot(ox, oy);
-    o.hud = '第' + (layer + 1) + '/3層 · 誤差' + Math.round(errShown) + 'nm';
+    const err = errOf();
+    best = Math.min(best, err);
+    if (err < 7) { hold += dt; if (hold > 0.45) o.done = true; } else hold = 0;
   };
-  o.score = () => layerErrs.length ? layerErrs.reduce((a, b) => a + b, 0) / 3 : 0;
   o.draw = () => {
-    drawWafer(cx, cy, R, { dies: true, grid: 9, dieAlpha: 0.28, bg: '#eef7ff', rot: 0.05 });
-    // already exposed layers
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.9, 0, TAU); ctx.clip();
-    for (let l = 0; l < layer; l++) {
-      ctx.globalAlpha = 0.16;
-      ctx.fillStyle = ['#7c4dff', '#42a5f5', '#ef6a9a'][l];
-      for (let i = 0; i < 5; i++) ctx.fillRect(cx - 70 + i * 30, cy - 62 + l * 20, 18, 12);
-    }
-    ctx.restore();
-    // alignment crosses on wafer
-    const marks = [[-74, -74], [74, -74], [-74, 74], [74, 74]];
+    drawWafer(cx, cy, 69, { grid: 6, dieAlpha: 0.2, bg: 'transparent' });
     ctx.save(); ctx.strokeStyle = '#29607f'; ctx.lineWidth = 2.5;
+    const marks = [[-38, -38], [38, -38], [-38, 38], [38, 38]];
     for (const m of marks) {
       const x = cx + m[0], y = cy + m[1];
-      ctx.beginPath(); ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y); ctx.moveTo(x, y - 12); ctx.lineTo(x, y + 12); ctx.stroke();
-      ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8); ctx.stroke();
     }
     ctx.restore();
-    // mask
     const mx = cx + ox, my = cy + oy;
-    ctx.save();
-    ctx.translate(mx, my);
-    ctx.globalAlpha = 0.33;
-    fillRR(-R * 0.84, -R * 0.84, R * 1.68, R * 1.68, 18, '#8b5cf6', '#5b2bb5', 3);
-    ctx.globalAlpha = 0.9;
-    ctx.strokeStyle = '#d9c6ff'; ctx.lineWidth = 2;
-    for (let i = -3; i <= 3; i++) {
-      ctx.beginPath(); ctx.moveTo(i * 34, -R * 0.8); ctx.lineTo(i * 34, R * 0.8); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-R * 0.8, i * 34); ctx.lineTo(R * 0.8, i * 34); ctx.stroke();
-    }
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+    ctx.save(); ctx.globalAlpha = 0.35;
+    fillRR(mx - 70, my - 70, 140, 140, 12, '#8b5cf6', '#5b2bb5', 2);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
     for (const m of marks) {
-      ctx.beginPath(); ctx.moveTo(m[0] - 14, m[1]); ctx.lineTo(m[0] + 14, m[1]); ctx.moveTo(m[0], m[1] - 14); ctx.lineTo(m[0], m[1] + 14); ctx.stroke();
+      const x = mx + m[0], y = my + m[1];
+      ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8); ctx.stroke();
     }
     ctx.restore();
-    // drag hint handle
-    ctx.save(); ctx.globalAlpha = 0.8;
-    fillRR(mx - 34, my + R * 0.84 - 4, 68, 16, 8, 'rgba(255,255,255,.9)', '#5b2bb5', 2);
-    text('拖曳光罩', mx, my + R * 0.84 + 4, 9, '#5b2bb5', 'center', '900');
-    ctx.restore();
-    if (flashT > 0) { ctx.save(); ctx.globalAlpha = flashT * 1.6; ctx.fillStyle = '#d9c6ff'; ctx.beginPath(); ctx.arc(cx, cy, R * (1 - flashT), 0, TAU); ctx.fill(); ctx.restore(); }
-    // magnifier panel
-    const px = 44, py = 118, pw = 232, ph = 318;
-    card(px, py, pw, ph, 'rgba(255,255,255,.95)', INK, 16);
-    text('對準放大鏡', px + pw / 2, py + 20, 13, INK, 'center', '900');
-    const err = Math.hypot(ox, oy);
-    const zoom = err > 12 ? 1.5 : 5;
-    const mcx = px + pw / 2, mcy = py + 146;
-    ctx.save(); ctx.beginPath(); ctx.arc(mcx, mcy, 84, 0, TAU); ctx.fillStyle = '#eaf6ff'; ctx.fill();
-    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); ctx.clip();
-    ctx.translate(mcx, mcy);
-    ctx.strokeStyle = '#29607f'; ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
-    ctx.beginPath(); ctx.moveTo(-34, 0); ctx.lineTo(34, 0); ctx.moveTo(0, -34); ctx.lineTo(0, 34); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, 22, 0, TAU); ctx.stroke();
-    ctx.strokeStyle = '#7c3aed'; ctx.lineWidth = Math.max(1, 2.4 / zoom);
-    ctx.beginPath(); ctx.moveTo(-34 + ox * zoom, oy * zoom); ctx.lineTo(34 + ox * zoom, oy * zoom); ctx.moveTo(ox * zoom, -34 + oy * zoom); ctx.lineTo(ox * zoom, 34 + oy * zoom); ctx.stroke();
-    ctx.restore();
-    text('誤差 ' + Math.round(err) + ' nm', px + pw / 2, py + 254, 24, err < 10 ? '#2f7a45' : err < 20 ? '#8a6400' : '#c84b4b', 'center', '900');
-    text('放大 ×' + zoom, px + pw / 2, py + 282, 12, '#5d7187', 'center', '700');
-    text('誤差越小，圖案越準！', px + pw / 2, py + 302, 10, '#708396', 'center', '600');
-    // layer status
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath(); ctx.arc(px + 88 + i * 28, py + 322, 7, 0, TAU);
-      ctx.fillStyle = i < layer || (i === layer && layerErrs.length > layer) ? '#7c4dff' : i === layer ? '#d9c6ff' : '#d7e1ea'; ctx.fill();
-      ctx.strokeStyle = '#7c4dff'; ctx.lineWidth = 1.5; ctx.stroke();
-    }
-    // controls
-    fillRR(670, 468, 276, 40, 13, 'rgba(255,255,255,.9)', INK, 2);
-    text('拖曳光罩或方向鍵（Shift 微調）', 808, 488, 11, INK, 'center', '700');
-    button('expose', 792, 410, 152, 46, '⚡ 曝光', () => { Sfx.click(); expose(); }, { color: 'blue', size: 18, radius: 14, disabled: busy > 0 || o.over });
-    text('Enter 也可以曝光', 868, 394, 10, '#5d7187', 'center', '600');
+    const err = Math.round(errOf());
+    const ex = AL + 244;
+    fillRR(ex, AT + 34, 164, 118, 12, '#f3fbff', '#8fa8bd', 2);
+    text('對準誤差', ex + 82, AT + 52, 11, '#5d7187', 'center', '800');
+    text(err + ' nm', ex + 82, AT + 86, 27, err < 12 ? '#2f7a45' : err < 26 ? '#b57a12' : '#b5352b', 'center', '900');
+    text(err < 7 ? '保持住！' : '拖曳紫框微調', ex + 82, AT + 118, 11, '#5d7187', 'center', '700');
+    text('綠色十字＝晶圓記號　紫色＝光罩', ACX, AT + AH - 7, 10, '#41586f', 'center', '700');
   };
+  o.score = () => clamp(100 - best * 3.5, 0, 100);
   return o;
 }
 
-/* ---------------- STEP 08 挖洞高手 ---------------- */
-function G_etch() {
-  const o = { time: null, over: false, hud: '溝槽 1/5 · 深度 0' };
-  const surface = 162, layer1 = 62, layer2 = 92, baseBottom = 472;
-  const gx = 480, halfW = 58;
-  let depth = 0, speed = 42, target = 132, cuts = 0, state = 'dig', resultT = 0, gapT = 0, scList = [], lastSc = 0, t = 0;
-  const nextTarget = () => 118 + randi(0, 22);
-  function finishCut(auto) {
-    if (state !== 'dig') return;
-    const over = depth > target + 18;
-    const err = Math.abs(depth - target);
-    const sc = over ? 0 : clamp(100 - err * 2.2, 0, 100);
-    cuts++; lastSc = sc; scList.push(sc);
-    o.hud = '溝槽 ' + Math.min(5, cuts + 1) + '/5 · 完成 ' + sc.toFixed(0) + ' 分';
-    if (sc >= 70) { addCombo(); Sfx.good(); FX.text(gx, 150, pick(['精準！', '深度剛好！', '漂亮！']), '#d4ffc4', 22); }
-    else { breakCombo(); Sfx.bad(); FX.text(gx, 150, over ? '過頭啦！' : '還差一點…', '#ffb0a0', 22); }
-    if (auto) FX.text(gx, 180, '挖穿啦！自動停止', '#ffb0a0', 13);
-    FX.burst(gx, surface + depth, ['#ffe16b', '#ffffff', '#9db2c8'], 18, 180);
-    FX.shakeIt(7);
-    resultT = 0.85;
-    state = 'result';
-  }
-  o.down = (x, y) => { if (state === 'dig') finishCut(false); };
+/* 8. 蝕刻：按住挖、放開停 */
+function A_etch() {
+  const o = { title: '挖到綠色深度線', tip: '按住滑鼠／空白鍵挖掘，到線就放開！', limit: 3.0, done: false, t: 0 };
+  let depth = 0, holding = false, target = 118, released = false;
+  const x0 = AL + 58, x1 = AL + AW - 58, surf = AT + 40, maxD = 148;
+  o.down = () => { holding = true; };
+  o.up = () => { if (holding && depth > 0 && !o.done) { released = true; o.done = true; Sfx.click(); } holding = false; };
   o.move = () => {};
-  o.up = () => {};
-  o.key = (k, down) => { if (down && (k === ' ' || k === 'Enter' || k === 'e' || k === 'E')) { if (state === 'dig') finishCut(false); } };
-  o.update = (dt) => {
-    t += dt;
-    if (state === 'dig') {
-      depth += speed * dt;
-      speed += 7 * dt;
-      if (Math.random() < 0.7) FX.burst(gx + rand(-halfW, halfW), surface + depth + 6, ['#ffe16b', '#d6c28a', '#ffffff'], 2, 130);
-      if (depth > target + 80) finishCut(true);
-      o.hud = '溝槽 ' + Math.min(5, cuts + 1) + '/5 · 深度 ' + Math.round(depth);
-    } else if (state === 'result') {
-      resultT -= dt;
-      if (resultT <= 0) {
-        if (cuts >= 5) o.over = true;
-        else { state = 'gap'; gapT = 0.55; }
-      }
-    } else if (state === 'gap') {
-      gapT -= dt;
-      if (gapT <= 0) {
-        depth = 0; speed = 42 + cuts * 7; target = nextTarget(); state = 'dig';
-        o.hud = '溝槽 ' + (cuts + 1) + '/5 · 深度 0';
-      }
+  o.key = (k, d) => {
+    if (k === ' ' || k === 'e' || k === 'E') {
+      if (d) holding = true;
+      else if (holding && depth > 0 && !o.done) { released = true; o.done = true; }
+      holding = d;
     }
   };
-  o.score = () => scList.length ? scList.reduce((a, b) => a + b, 0) / 5 : 0;
+  o.update = (dt) => {
+    if (holding && depth < maxD) depth += 84 * dt;
+    if (depth >= maxD) { depth = maxD; o.done = true; }
+  };
   o.draw = () => {
-    // frame
-    card(206, 120, 548, 370, 'rgba(255,255,255,.55)', INK, 18);
-    const x0 = 262, x1 = 698;
-    // layers
-    fillRR(x0, surface, x1 - x0, layer1, 6, '#ef8a7a', '#a84438', 2.5);
-    fillRR(x0, surface + layer1, x1 - x0, layer2, 6, '#76b8ea', '#2f6f9f', 2.5);
-    fillRR(x0, surface + layer1 + layer2, x1 - x0, baseBottom - (surface + layer1 + layer2), 6, '#b8c2cc', '#6d7d8c', 2.5);
-    ctx.save(); ctx.globalAlpha = 0.28; ctx.fillStyle = '#ffffff';
-    for (let i = 0; i < 22; i++) {
-      const yy = surface + 14 + (i * 37) % 280;
-      ctx.beginPath(); ctx.arc(x0 + 20 + (i * 71) % 400, yy, 2.5, 0, TAU); ctx.fill();
-    }
-    ctx.restore();
-    // labels
-    text('紅色保護層', x0 + 10, surface + 18, 11, '#7a2a20', 'left', '800');
-    text('藍色中間層', x0 + 10, surface + layer1 + 18, 11, '#1d587f', 'left', '800');
-    text('灰色基底', x0 + 10, surface + layer1 + layer2 + 20, 11, '#48555f', 'left', '800');
-    // target line
-    const ty = surface + target;
-    ctx.save(); ctx.setLineDash([8, 6]); ctx.strokeStyle = '#2f9e57'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(x0 + 4, ty); ctx.lineTo(x1 - 4, ty); ctx.stroke(); ctx.restore();
-    text('目標深度', x1 - 12, ty - 12, 11, '#2f7a45', 'right', '900');
-    // trench cut
-    const bottom = surface + depth;
-    ctx.save();
-    ctx.fillStyle = '#243445';
-    ctx.fillRect(gx - halfW, surface, halfW * 2, depth);
-    const tg = ctx.createLinearGradient(gx - halfW, 0, gx + halfW, 0);
-    tg.addColorStop(0, 'rgba(255,255,255,.18)'); tg.addColorStop(0.5, 'rgba(255,255,255,0)'); tg.addColorStop(1, 'rgba(0,0,0,.22)');
-    ctx.fillStyle = tg; ctx.fillRect(gx - halfW, surface, halfW * 2, depth);
-    // excavation teeth
+    fillRR(x0, surf, x1 - x0, 34, 4, '#ef8a7a', '#a84438', 2);
+    fillRR(x0, surf + 34, x1 - x0, 44, 4, '#76b8ea', '#2f6f9f', 2);
+    fillRR(x0, surf + 78, x1 - x0, 76, 4, '#b8c2cc', '#6d7d8c', 2);
+    const gx = (x0 + x1) / 2, hw = 34;
+    ctx.save(); ctx.fillStyle = '#243445'; ctx.fillRect(gx - hw, surf, hw * 2, depth);
     ctx.strokeStyle = '#ffe16b'; ctx.lineWidth = 2;
-    for (let i = 0; i < 7; i++) {
-      const xx = gx - halfW + i * (halfW * 2 / 6);
-      ctx.beginPath(); ctx.moveTo(xx, bottom); ctx.lineTo(xx + 7, bottom - 8); ctx.stroke();
-    }
+    for (let i = 0; i < 5; i++) { const xx = gx - hw + i * hw * 2 / 4; ctx.beginPath(); ctx.moveTo(xx, surf + depth); ctx.lineTo(xx + 6, surf + depth - 7); ctx.stroke(); }
     ctx.restore();
-    // depth marker
-    text(Math.round(depth) + ' px', gx + halfW + 12, bottom - 4, 13, '#26364d', 'left', '900');
-    // dig machine
-    if (state === 'dig') {
-      ctx.save(); ctx.translate(gx, surface + depth);
-      fillRR(-26, -44, 52, 34, 8, '#ffd05e', INK, 2.5);
-      drawFace(0, -27, 13, 'work');
-      ctx.strokeStyle = INK; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(-14, -10); ctx.lineTo(-18, 12); ctx.moveTo(14, -10); ctx.lineTo(18, 12); ctx.stroke();
-      ctx.restore();
-    }
-    // result overlay
-    if (state === 'result' || state === 'gap') {
-      const col = lastSc >= 70 ? '#2f7a45' : lastSc > 0 ? '#8a6400' : '#b5352b';
-      fillRR(360, 96, 240, 44, 14, 'rgba(255,255,255,.94)', col, 3);
-      text((lastSc > 0 ? '本溝槽 ' : '這道報廢 ') + Math.round(lastSc) + ' 分', 480, 118, 18, col, 'center', '900');
-    }
-    // progress
-    for (let i = 0; i < 5; i++) {
-      const done = i < scList.length;
-      ctx.beginPath(); ctx.arc(408 + i * 36, 506, 9, 0, TAU);
-      ctx.fillStyle = done ? (scList[i] >= 70 ? '#5bd47e' : scList[i] > 0 ? '#ffd04a' : '#ef6a5f') : '#d7e1ea';
-      ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-    }
-    text('點擊 / 空白鍵：在綠色深度線停下！', 480, 526, 13, INK, 'center', '800');
+    ctx.save(); ctx.setLineDash([7, 5]); ctx.strokeStyle = '#2f9e57'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x0, surf + target); ctx.lineTo(x1, surf + target); ctx.stroke(); ctx.restore();
+    text('目標深度', x1 - 4, surf + target - 10, 10, '#2f7a45', 'right', '900');
+    text(Math.round(depth) + ' px', gx + hw + 8, surf + depth - 2, 10, INK, 'left', '900');
+    if (!holding) text('按住開始挖', gx, surf + 104, 11, '#41586f', 'center', '800');
+    else text('挖！到線放開', gx, surf + 104, 11, '#b5352b', 'center', '900');
+    text(released ? '停止深度 ' + Math.round(depth) : '綠色虛線＝目標', ACX, AT + AH - 6, 10, '#41586f', 'center', '700');
+  };
+  o.score = () => {
+    const err = Math.abs(depth - target);
+    if (depth > target + 18) return 0;
+    return clamp(100 - err * 2.2, 0, 100);
   };
   return o;
 }
 
-/* ---------------- STEP 09 神奇調味師 ---------------- */
-function G_implant() {
-  const o = { time: 9, over: false, hud: '第 1/3 波' };
-  const cols = 6, rows = 4, cw = 74, ch = 62, gap = 7;
-  const x0 = 300, y0 = 196;
-  let wave = 1, hits = new Array(24).fill(0), open = [], exactTotal = 0, waste = 0, t = 0, waveT = 9;
-  let offsetX = 0, busy = 0;
-  const beams = [];
-  function newWave() {
-    hits = new Array(24).fill(0);
-    open = [];
-    while (open.length < 7) {
-      const i = randi(0, 23);
-      if (open.indexOf(i) < 0) open.push(i);
-    }
-    waveT = 9; o.time = 9; o.timeMax = 9;
-    busy = 0;
-    o.hud = '第 ' + wave + '/3 波';
-  }
-  function endWave() {
-    let exact = 0;
-    for (const idx of open) if (hits[idx] === 3) exact++;
-    exactTotal += exact;
-    if (wave >= 3) { o.over = true; return; }
-    wave++;
-    newWave();
-    FX.text(480, 132, '第 ' + wave + ' 波！', '#fff6b0', 22);
-    Sfx.beep(660, 0.12, 'triangle', 0.16, 880);
-  }
-  newWave();
-  const cellAt = (x, y) => {
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i < cols; i++) {
-        const cx = x0 + offsetX + i * (cw + gap), cy = y0 + j * (ch + gap);
-        if (x >= cx && x <= cx + cw && y >= cy && y <= cy + ch) return j * cols + i;
-      }
-    }
-    return -1;
-  };
-  const cellCenter = (idx) => {
-    const i = idx % cols, j = Math.floor(idx / cols);
-    return { x: x0 + offsetX + i * (cw + gap) + cw / 2, y: y0 + j * (ch + gap) + ch / 2 };
-  };
-  function shoot(idx) {
-    if (idx < 0 || o.over) return;
-    const c = cellCenter(idx);
-    beams.push({ x1: 236, y1: 330, x2: c.x, y2: c.y, life: 0.22 });
-    const isOpen = open.indexOf(idx) >= 0;
-    if (!isOpen) {
-      waste++;
-      FX.burst(c.x, c.y, ['#ff8a7a', '#ffd1c8'], 10, 140);
-      FX.text(c.x, c.y - 22, '浪費！', '#ffb0a0', 15);
-      breakCombo(); Sfx.bad();
-    } else {
-      hits[idx]++;
-      if (hits[idx] === 3) {
-        addCombo(); Sfx.good();
-        FX.burst(c.x, c.y, ['#ffe16b', '#b8f0ff', '#ffffff'], 12, 150, 'spark');
-        FX.text(c.x, c.y - 22, '剛好！', '#fff6b0', 15);
-      } else if (hits[idx] > 3) {
-        waste++;
-        FX.text(c.x, c.y - 22, '過量！', '#ffb0a0', 16);
-        breakCombo(); Sfx.bad();
-      } else {
-        Sfx.zap();
-        FX.burst(c.x, c.y, ['#9fe3ff'], 4, 80);
-      }
-    }
-    o.hud = '第' + wave + '/3波 · 浪費' + waste;
-  }
-  o.down = (x, y) => { if (busy <= 0) shoot(cellAt(x, y)); };
-  o.move = () => {};
-  o.up = () => {};
-  o.key = (k, down) => {
-    if (!down) return;
-    if (k === '1') { let n = 0; for (let i = 0; i < 24; i++) if (open.indexOf(i) >= 0) { shoot(i); if (++n >= 1) break; } }
-    if (k === ' ' || k === 'Enter') {
-      // 空白鍵自動打第一個還沒滿的開窗格
-      let target = -1;
-      for (const idx of open) if (hits[idx] < 3) { target = idx; break; }
-      if (target >= 0) shoot(target);
-    }
-  };
-  o.onTimeout = () => { if (busy <= 0) endWave(); };
-  o.update = (dt) => {
-    t += dt;
-    waveT -= dt;
-    offsetX = Math.sin(t * 1.7) * 8;
-    for (let i = beams.length - 1; i >= 0; i--) { beams[i].life -= dt; if (beams[i].life <= 0) beams.splice(i, 1); }
-    if (Math.random() < 0.25) {
-      const c = cellCenter(randi(0, 23));
-      FX.burst(c.x, c.y, ['#b8f0ff'], 1, 30);
-    }
-    if (busy > 0) busy -= dt;
-  };
-  o.score = () => clamp((exactTotal - waste * 0.3) / 21 * 100, 0, 100);
-  o.draw = () => {
-    // emitter
-    fillRR(196, 150, 82, 340, 20, '#7c8ea5', INK, 3);
-    fillRR(210, 182, 54, 56, 12, '#b9e4ff', INK, 2);
-    drawFace(237, 210, 17, 'happy');
-    ctx.save(); ctx.translate(237, 300); ctx.rotate(Math.sin(t * 2) * 0.08);
-    fillRR(-23, -30, 46, 70, 12, '#ffd05e', INK, 3);
-    ctx.fillStyle = '#4aa3e8'; ctx.beginPath(); ctx.arc(0, 40, 15, 0, TAU); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-    ctx.restore();
-    text('能量發射器', 237, 512, 11, '#41586f', 'center', '800');
-
-    // table
-    fillRR(276 + offsetX, 174, 506, 296, 20, 'rgba(255,255,255,.5)', '#6d8094', 2.5);
-    // cells
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i < cols; i++) {
-        const idx = j * cols + i;
-        const cx = x0 + offsetX + i * (cw + gap), cy = y0 + j * (ch + gap);
-        const isOpen = open.indexOf(idx) >= 0;
-        const h = hits[idx];
-        if (isOpen) {
-          const good = h === 3;
-          const over = h > 3;
-          fillRR(cx, cy, cw, ch, 10, over ? '#ffd0c8' : good ? '#d8ffe2' : '#ffffff', over ? '#c84b4b' : good ? '#2f9e57' : '#4f89b5', 2.5);
-          text('開窗', cx + cw / 2, cy + 15, 10, over ? '#b5352b' : '#2f6f9f', 'center', '800');
-          for (let k = 0; k < 3; k++) {
-            ctx.beginPath(); ctx.arc(cx + cw / 2 - 18 + k * 18, cy + ch - 17, 5.5, 0, TAU);
-            ctx.fillStyle = k < Math.min(3, h) ? (over ? '#e85252' : '#2f9e57') : '#dbe5ee'; ctx.fill();
-            ctx.strokeStyle = '#6d8094'; ctx.lineWidth = 1.5; ctx.stroke();
-          }
-          if (over) text('+' + (h - 3), cx + cw - 9, cy + ch - 16, 9, '#c84b4b', 'center', '900');
+/* 9. 植入：打亮格 */
+function A_implant() {
+  const o = { title: '精準打中綠色開窗', tip: '點擊亮起的格子，共 5 次', limit: 2.8, done: false, t: 0 };
+  let lit = randi(0, 5), cellT = 0, hits = 0, misses = 0;
+  const cols = 3, rows = 2, cw = 76, ch = 54, gx = AL + 120, gy = AT + 48;
+  const center = (i) => ({ x: gx + (i % cols) * cw + cw / 2 - 5, y: gy + Math.floor(i / cols) * ch + ch / 2 - 2 });
+  const nextLit = () => { lit = (lit + 1 + randi(0, 4)) % 6; cellT = 0; };
+  o.down = (x, y) => {
+    if (o.done) return;
+    for (let i = 0; i < 6; i++) {
+      const c = center(i);
+      if (Math.abs(x - c.x) < cw * 0.44 && Math.abs(y - c.y) < ch * 0.44) {
+        if (i === lit) {
+          hits++; addCombo(); Sfx.good();
+          FX.burst(c.x, c.y, ['#b8f0ff', '#ffe16b', '#ffffff'], 8, 100, 'spark');
+          if (hits >= 5) o.done = true; else nextLit();
         } else {
-          fillRR(cx, cy, cw, ch, 10, '#ef8a7a', '#a84438', 2.5);
-          ctx.save(); ctx.globalAlpha = 0.5; ctx.strokeStyle = '#7a2a20'; ctx.lineWidth = 1.5;
-          for (let k = -2; k <= 2; k++) {
-            ctx.beginPath(); ctx.moveTo(cx + 8, cy + 24 + k * 10); ctx.lineTo(cx + cw - 8, cy + 16 + k * 10); ctx.stroke();
-          }
-          ctx.restore();
-          text('保護層', cx + cw / 2, cy + ch / 2, 10, '#7a2a20', 'center', '800');
+          misses++; breakCombo(); Sfx.bad();
+          FX.text(c.x, c.y, '浪費！', '#ffb0a0', 12);
         }
+        return;
       }
     }
-    // beams
-    for (const b of beams) {
-      const a = clamp(b.life / 0.22, 0, 1);
-      ctx.save(); ctx.globalAlpha = a;
-      ctx.strokeStyle = '#bff0ff'; ctx.lineWidth = 9; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(lerp(b.x1, b.x2, 1 - a), lerp(b.y1, b.y2, 1 - a));
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(lerp(b.x1, b.x2, 1 - a), lerp(b.y1, b.y2, 1 - a));
-      ctx.stroke(); ctx.restore();
-    }
-    // info
-    fillRR(802, 150, 130, 110, 14, 'rgba(255,255,255,.9)', INK, 2.5);
-    text('第 ' + wave + ' / 3 波', 867, 170, 14, INK, 'center', '900');
-    text('開窗 ' + open.length, 867, 196, 12, '#2f6f9f', 'center', '700');
-    text('剛好 ' + exactTotal, 867, 218, 12, '#2f7a45', 'center', '800');
-    text('浪費 ' + waste, 867, 240, 12, waste ? '#c84b4b' : '#6a7f93', 'center', '800');
-    text('點擊白色開窗格，每格剛好 3 發！', 480, 518, 13, INK, 'center', '800');
-    text('紅色保護層別打喔', 480, 534, 10, '#7a2a20', 'center', '600');
   };
+  o.move = () => {}; o.up = () => {};
+  o.key = (k, d) => { if (d && k === ' ') { const c = center(lit); o.down(c.x, c.y); } };
+  o.update = (dt) => {
+    cellT += dt;
+    if (cellT > 0.58) nextLit();
+  };
+  o.draw = () => {
+    for (let i = 0; i < 6; i++) {
+      const c = center(i);
+      const on = i === lit;
+      fillRR(c.x - cw / 2 + 5, c.y - ch / 2 + 5, cw - 10, ch - 10, 9, on ? '#c8ffe0' : '#ef8a7a', on ? '#2f9e57' : '#a84438', 2.5);
+      text(on ? '開窗' : '保護層', c.x, c.y - 6, 9, on ? '#2f7a45' : '#7a2a20', 'center', '800');
+      if (on) {
+        ctx.save(); ctx.globalAlpha = 0.3 + Math.sin(sceneT * 12) * 0.1;
+        fillRR(c.x - cw / 2 + 2, c.y - ch / 2 + 2, cw - 4, ch - 4, 10, '#7dffb0'); ctx.restore();
+      }
+    }
+    text('命中 ' + hits + '/5　·　浪費 ' + misses, ACX, AT + AH - 6, 11, misses ? '#b5352b' : '#2f7a45', 'center', '800');
+  };
+  o.score = () => clamp(hits / 5 * 100 - misses * 12, 0, 100);
   return o;
 }
 
-/* ---------------- STEP 10 找碴大師 ---------------- */
-function G_inspect() {
-  const o = { time: 25, over: false, hud: '缺陷 0/8' };
-  const cx = 480, cy = 316, R = 208, N = 11;
-  const span = 372, step = span / N;
-  const dies = [];
+/* 10. 檢測：找出缺陷 */
+function A_inspect() {
+  const o = { title: '找出缺陷晶粒', tip: '點擊有黑點、刮痕、變色或缺線的晶粒', limit: 3.0, done: false, t: 0 };
+  let round = 0, correct = 0, mistakes = 0;
   const types = ['particle', 'scratch', 'discolor', 'missing'];
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const x = cx - span / 2 + (i + 0.5) * step;
-      const y = cy - span / 2 + (j + 0.5) * step;
-      if (Math.hypot(x - cx, y - cy) < R * 0.94) {
-        dies.push({ x, y, i, j, defect: null, found: false, wrong: 0, seed: Math.random() });
-      }
-    }
+  const grid = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) grid.push({ i, j, x: AL + 152 + i * 68, y: AT + 50 + j * 46, type: null });
+  let badIdx = 0;
+  function newRound() {
+    grid.forEach((g) => g.type = null);
+    badIdx = randi(0, 8);
+    grid[badIdx].type = types[randi(0, 3)];
   }
-  const defectIdx = [];
-  while (defectIdx.length < 8) {
-    const k = randi(0, dies.length - 1);
-    if (defectIdx.indexOf(k) < 0) defectIdx.push(k);
-  }
-  defectIdx.forEach((k, n) => { dies[k].defect = types[n % 4]; });
-  let found = 0, mistakes = 0, t = 0, doneT = 0;
-  let mx = 480, my = 316, lensOn = false, press = null;
-  function dieAt(x, y) {
-    let best = null, bd = 1e9;
-    for (const d of dies) {
-      const dd = dist(x, y, d.x, d.y);
-      if (dd < bd && dd <= step * 0.82) { bd = dd; best = d; }
+  newRound();
+  function drawDie(g) {
+    const x = g.x, y = g.y, s = 42;
+    const bg = g.type === 'discolor' ? '#b58ae0' : '#3f7398';
+    fillRR(x - s / 2, y - s / 2, s, s, 5, bg, '#1e3d55', 1.5);
+    ctx.save(); ctx.globalAlpha = 0.85;
+    if (g.type !== 'missing') {
+      ctx.strokeStyle = '#ffd86b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 9, y + 7); ctx.lineTo(x - 1, y + 7); ctx.lineTo(x + 5, y - 3); ctx.lineTo(x + 11, y - 3); ctx.stroke();
     }
-    return best;
-  }
-  function inspectAt(x, y) {
-    const d = dieAt(x, y);
-    if (!d || d.found) return;
-    if (d.defect) {
-      d.found = true; found++;
-      addCombo(); Sfx.good();
-      FX.burst(d.x, d.y, ['#8dffa8', '#ffffff', '#ffe16b'], 14, 150, 'star');
-      FX.text(d.x, d.y - 22, pick(['抓到！', '缺陷！', 'GOOD！']), '#d4ffc4', 17);
-      o.hud = '缺陷 ' + found + '/8';
-      if (found >= 8) { FX.flash('200,255,210'); Sfx.perfect(); }
-    } else {
-      d.wrong = 0.7; mistakes++;
-      breakCombo(); Sfx.bad(); FX.shakeIt(5);
-      FX.text(d.x, d.y - 22, '這是好的！', '#ffb0a0', 16);
-      o.hud = '缺陷 ' + found + '/8 · 誤判 ' + mistakes;
-    }
+    if (g.type === 'particle') { ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(x + 7, y - 4, 3.5, 0, TAU); ctx.fill(); }
+    else if (g.type === 'scratch') { ctx.strokeStyle = '#ffd0d0'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x - 11, y + 11); ctx.lineTo(x + 10, y - 10); ctx.stroke(); }
+    ctx.restore();
   }
   o.down = (x, y) => {
-    if (o.over) return;
-    lensOn = true; mx = x; my = y;
-    press = { x, y, moved: false };
-  };
-  o.move = (x, y) => {
-    lensOn = true; mx = x; my = y;
-    if (press && dist(x, y, press.x, press.y) > 8) press.moved = true;
-  };
-  o.up = () => {
-    const pr = press;
-    press = null;
-    if (!pr || pr.moved || o.over) return;
-    inspectAt(pr.x, pr.y);
-  };
-  o.key = () => {};
-  o.update = (dt) => {
-    t += dt;
-    for (const d of dies) if (d.wrong > 0) d.wrong -= dt;
-    if (found >= 8) { doneT += dt; if (doneT > 0.8) o.over = true; }
-  };
-  o.score = () => clamp(found / 8 * 100 - mistakes * 8, 0, 100);
-  function drawDie(d, x, y, size, showFound) {
-    const def = d.defect;
-    const bg = ctx.createLinearGradient(x - size / 2, y - size / 2, x + size / 2, y + size / 2);
-    if (def === 'discolor') { bg.addColorStop(0, '#b58ae0'); bg.addColorStop(1, '#7d4bb5'); }
-    else { bg.addColorStop(0, '#4c87b3'); bg.addColorStop(1, '#24506f'); }
-    fillRR(x - size / 2, y - size / 2, size, size, Math.max(2, size * 0.12), bg, '#1e3d55', Math.max(1, size * 0.045));
-    ctx.save(); ctx.globalAlpha = 0.8;
-    if (def !== 'missing') {
-      ctx.strokeStyle = '#ffd86b'; ctx.lineWidth = Math.max(1, size * 0.05);
-      ctx.beginPath();
-      ctx.moveTo(x - size * 0.24, y + size * 0.2);
-      ctx.lineTo(x - size * 0.05, y + size * 0.2);
-      ctx.lineTo(x + size * 0.12, y - size * 0.15);
-      ctx.lineTo(x + size * 0.3, y - size * 0.15);
-      ctx.stroke();
+    if (o.done) return;
+    for (let i = 0; i < grid.length; i++) {
+      const g = grid[i];
+      if (Math.abs(x - g.x) <= 22 && Math.abs(y - g.y) <= 20) {
+        if (i === badIdx) {
+          correct++; round++;
+          Sfx.good(); FX.burst(g.x, g.y, ['#8dffa8', '#ffffff'], 8, 100, 'star');
+          if (round >= 2) o.done = true; else newRound();
+        } else {
+          mistakes++; breakCombo(); Sfx.bad();
+          FX.text(g.x, g.y, '這是好的！', '#ffb0a0', 11);
+        }
+        return;
+      }
     }
-    if (def === 'particle') {
-      ctx.fillStyle = '#161616'; ctx.beginPath(); ctx.arc(x + size * 0.16, y - size * 0.1, Math.max(1.4, size * 0.08), 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.beginPath(); ctx.arc(x + size * 0.13, y - size * 0.13, size * 0.025, 0, TAU); ctx.fill();
-    } else if (def === 'scratch') {
-      ctx.strokeStyle = '#ffd0d0'; ctx.lineWidth = Math.max(1, size * 0.055);
-      ctx.beginPath(); ctx.moveTo(x - size * 0.28, y + size * 0.28); ctx.lineTo(x + size * 0.25, y - size * 0.27); ctx.stroke();
-    }
-    ctx.restore();
-    if (d.wrong > 0) {
-      ctx.strokeStyle = '#ff5252'; ctx.lineWidth = Math.max(2, size * 0.1);
-      ctx.beginPath(); ctx.moveTo(x - size * 0.23, y - size * 0.23); ctx.lineTo(x + size * 0.23, y + size * 0.23); ctx.moveTo(x + size * 0.23, y - size * 0.23); ctx.lineTo(x - size * 0.23, y + size * 0.23); ctx.stroke();
-    }
-    if (showFound && d.found) {
-      ctx.strokeStyle = '#6dff92'; ctx.lineWidth = Math.max(2, size * 0.1);
-      ctx.beginPath(); ctx.moveTo(x - size * 0.22, y); ctx.lineTo(x - size * 0.04, y + size * 0.2); ctx.lineTo(x + size * 0.26, y - size * 0.2); ctx.stroke();
-    }
-  }
+  };
+  o.move = () => {}; o.up = () => {}; o.key = () => {};
+  o.update = () => {};
   o.draw = () => {
-    drawWafer(cx, cy, R, { dies: false, bg: '#eef7ff' });
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.96, 0, TAU); ctx.clip();
-    for (const d of dies) drawDie(d, d.x, d.y, step * 0.84, true);
-    ctx.restore();
-    // info
-    fillRR(48, 88, 184, 74, 14, 'rgba(255,255,255,.92)', INK, 2.5);
-    text('放大鏡 2.2×', 64, 106, 12, '#41586f', 'left', '800');
-    text('缺陷 ' + found + ' / 8', 64, 130, 16, '#2f7a45', 'left', '900');
-    text('誤判 ' + mistakes + ' 次', 64, 150, 11, mistakes ? '#c84b4b' : '#6a7f93', 'left', '700');
-    fillRR(730, 88, 182, 74, 14, 'rgba(255,255,255,.92)', INK, 2.5);
-    text('找什麼？', 748, 106, 12, '#41586f', 'left', '800');
-    text('黑點・刮痕・變色・缺線', 748, 128, 11, INK, 'left', '700');
-    text('點錯扣 8 分', 748, 148, 10, '#c84b4b', 'left', '700');
-    // lens
-    if (lensOn) {
-      const lensX = mx, lensY = Math.max(150, my - 88);
-      const nearDie = dieAt(mx, my);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(43,58,85,.7)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(lensX, lensY); ctx.stroke();
-      ctx.beginPath(); ctx.arc(lensX, lensY, 58, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fill();
-      ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke();
-      ctx.clip();
-      if (nearDie) {
-        drawDie(nearDie, lensX, lensY, step * 0.84 * 2.2, true);
-      } else {
-        text('移動放大鏡…', lensX, lensY, 11, '#7b8ea1', 'center', '700');
-      }
-      ctx.restore();
-      ctx.save(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(lensX, lensY, 58, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(lensX, lensY, 58, 0, TAU); ctx.stroke(); ctx.restore();
-      if (nearDie) {
-        ctx.save(); ctx.strokeStyle = 'rgba(255,220,90,.8)'; ctx.lineWidth = 2;
-        ctx.strokeRect(mx - step * 0.46, my - step * 0.46, step * 0.92, step * 0.92); ctx.restore();
-      }
-    } else {
-      text('移動滑鼠 / 手指，放大鏡就會出現', 480, 96, 11, '#5d7187', 'center', '700');
-    }
-    text('移動滑鼠 / 手指找出 8 顆缺陷晶粒', 480, 526, 12, INK, 'center', '800');
+    for (const g of grid) drawDie(g);
+    text('回合 ' + Math.min(2, round + 1) + '/2　·　找到 ' + correct + '　·　誤判 ' + mistakes, ACX, AT + AH - 6, 10, mistakes ? '#b5352b' : '#2f7a45', 'center', '800');
+    text('黑點・刮痕・變色・缺金色線路', ACX, AT + 20, 10, '#5d7187', 'center', '700');
   };
+  o.score = () => clamp(correct * 50 - mistakes * 15, 0, 100);
   return o;
 }
 
-/* ---------------- STEP 11 精準切切樂 ---------------- */
-function G_dicing() {
-  const o = { time: null, over: false, hud: '切割 1/5' };
-  const waferCX = 560, waferCY = 300, waferR = 212;
-  const startX = 372, endX = 752;
-  let cut = 0, bx = startX, by = 300, vy = 0, desiredY = 300, slope = 0.06, baseY = 300;
-  let hitT = 0, totalT = 0, cutScores = [], trail = [], state = 'run', gapT = 0, t = 0;
-  let vib = 0, vibWarn = false, vibDone = false, cutT = 0;
-  function newCut() {
-    cut++;
-    baseY = 300 + rand(-26, 26);
-    slope = rand(-0.13, 0.13);
-    bx = startX; desiredY = baseY; by = baseY; vy = 0;
-    hitT = 0; totalT = 0; trail = []; state = 'run'; cutT = 0; vib = 0; vibWarn = false; vibDone = false;
-    o.hud = '切割 ' + cut + '/5';
-  }
-  const targetAt = (x) => baseY + (x - startX) * slope;
-  o.down = (x, y) => { desiredY = y; };
-  o.move = (x, y) => { desiredY = y; };
+/* 11. 切割：追著黃線 */
+function A_dicing() {
+  const o = { title: '沿著黃線切割', tip: '上下移動滑鼠／手指，讓刀片保持在黃線上', limit: 2.9, done: false, t: 0 };
+  let bladeY = AT + 98, desiredY = AT + 98, goodT = 0, moved = false;
+  const x0 = AL + 36, x1 = AL + AW - 36;
+  const targetAt = (x) => AT + 98 + Math.sin(o.t * 2.1) * 54 + (x - ACX) * 0.12;
+  o.down = (x, y) => { desiredY = clamp(y, AT + 30, AT + AH - 30); moved = true; };
+  o.move = (x, y) => { desiredY = clamp(y, AT + 30, AT + AH - 30); moved = true; };
   o.up = () => {};
-  o.key = (k, down) => {
-    if (!down) return;
-    if (k === 'ArrowUp' || k === 'w' || k === 'W') desiredY -= 22;
-    if (k === 'ArrowDown' || k === 's' || k === 'S') desiredY += 22;
+  o.key = (k, d) => {
+    if (!d) return;
+    if (k === 'ArrowUp' || k === 'w' || k === 'W') desiredY -= 18;
+    if (k === 'ArrowDown' || k === 's' || k === 'S') desiredY += 18;
   };
   o.update = (dt) => {
-    t += dt;
-    if (state === 'gap') {
-      gapT -= dt;
-      if (gapT <= 0) newCut();
-      return;
-    }
-    cutT += dt;
-    if (cutT > 1.15 && !vibWarn) { vibWarn = true; FX.text(bx, 160, '⚠ 設備準備震動！', '#ffb060', 14); Sfx.warn(); }
-    if (cutT > 1.75 && !vibDone) { vibDone = true; vib = rand(-110, 110); FX.text(bx, 180, '震動！', '#ffb060', 16); }
-    vib *= Math.pow(0.12, dt);
-    const pull = (desiredY - by) * 9;
-    vy += pull * dt;
-    vy *= Math.pow(0.06, dt);
-    by += (vy + vib) * dt;
-    by = clamp(by, 150, 470);
-    bx += (178 + cut * 21) * dt;
-    const ty = targetAt(bx);
-    const err = Math.abs(by - ty);
-    totalT += dt;
-    if (err <= 7) hitT += dt;
-    trail.push({ x: bx, y: by, good: err <= 7 });
-    if (trail.length > 90) trail.shift();
-    o.hud = '切割 ' + cut + '/5 · 命中 ' + Math.round(hitT / Math.max(0.01, totalT) * 100) + '%';
-    if (bx >= endX) {
-      const rate = clamp(hitT / Math.max(0.01, totalT) * 100, 0, 100);
-      cutScores.push(rate);
-      if (rate >= 70) { addCombo(); Sfx.good(); FX.text(waferCX, 130, '命中 ' + Math.round(rate) + '%！', '#d4ffc4', 20); }
-      else { breakCombo(); Sfx.bad(); FX.text(waferCX, 130, '歪了… ' + Math.round(rate) + '%', '#ffb0a0', 20); }
-      FX.burst(endX, targetAt(endX), ['#ffe16b', '#ffffff'], 12, 140, 'spark');
-      if (cut >= 5) { o.over = true; }
-      else { state = 'gap'; gapT = 0.5; }
-    }
+    bladeY = lerp(bladeY, desiredY, 1 - Math.pow(0.0005, dt));
+    const ty = targetAt(ACX);
+    if (Math.abs(bladeY - ty) <= 12) goodT += dt;
   };
-  o.score = () => cutScores.length ? cutScores.reduce((a, b) => a + b, 0) / 5 : 0;
   o.draw = () => {
-    drawWafer(waferCX, waferCY, waferR, { dies: true, grid: 13, dieAlpha: 0.36, bg: '#eef7ff', rot: 0.02 });
-    // scribe lines of previous cuts
-    ctx.save(); ctx.globalAlpha = 0.45; ctx.strokeStyle = '#3d6d52'; ctx.lineWidth = 2;
-    for (let i = 0; i < cut - 1; i++) {
-      const yy = 300 + (i - 2) * 34;
-      ctx.beginPath(); ctx.moveTo(waferCX - 150, yy - 60); ctx.lineTo(waferCX + 150, yy + 40); ctx.stroke();
-    }
-    ctx.restore();
-    if (state === 'run') {
-      // cut line
-      ctx.save(); ctx.setLineDash([9, 7]); ctx.strokeStyle = '#ffd53d'; ctx.lineWidth = 6;
-      ctx.beginPath(); ctx.moveTo(startX, targetAt(startX)); ctx.lineTo(endX, targetAt(endX)); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.restore();
-      // trail
-      for (const p of trail) {
-        ctx.fillStyle = p.good ? 'rgba(45,90,60,.55)' : 'rgba(220,70,60,.75)';
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.good ? 3 : 4, 0, TAU); ctx.fill();
-      }
-      // blade
-      ctx.save(); ctx.translate(bx, by);
-      ctx.fillStyle = 'rgba(20,35,55,.18)'; ctx.beginPath(); ctx.ellipse(2, 16, 28, 9, 0, 0, TAU); ctx.fill();
-      ctx.save(); ctx.rotate(t * 22);
-      ctx.fillStyle = '#c9d7e5'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      for (let i = 0; i < 14; i++) {
-        const a = i / 14 * TAU, rr = i % 2 ? 33 : 25;
-        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.restore();
-      ctx.beginPath(); ctx.arc(0, 0, 20, 0, TAU); ctx.fillStyle = '#8fd9ff'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
-      drawFace(0, 0, 13, 'work');
-      ctx.restore();
-      // guidance
-      text('沿著黃色切割線前進', waferCX, 100, 13, '#6b5a1e', 'center', '800');
-      text('差 ' + Math.round(Math.abs(by - targetAt(bx))) + ' px', bx + 42, by - 26, 12, Math.abs(by - targetAt(bx)) < 7 ? '#2f7a45' : '#b5352b', 'left', '900');
-    } else if (state === 'gap') {
-      text('換下一刀…', waferCX, 100, 16, INK, 'center', '800');
-    }
-    // progress dots
-    for (let i = 0; i < 5; i++) {
-      ctx.beginPath(); ctx.arc(436 + i * 30, 514, 8, 0, TAU);
-      ctx.fillStyle = i < cutScores.length ? (cutScores[i] >= 70 ? '#5bd47e' : cutScores[i] >= 40 ? '#ffd04a' : '#ef6a5f') : '#d7e1ea';
-      ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-    }
-    text('上下移動滑鼠 / 手指 / ↑↓ 控制刀片', 480, 528, 11, '#41586f', 'center', '700');
+    const ty = targetAt(ACX);
+    ctx.save(); ctx.globalAlpha = 0.25; fillRR(x0, AT + 28, x1 - x0, AH - 48, 14, '#e6f3ff', '#8fb0ca', 2); ctx.restore();
+    ctx.save(); ctx.setLineDash([8, 6]); ctx.strokeStyle = '#ffd53d'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(x0, targetAt(x0)); ctx.lineTo(x1, targetAt(x1)); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x0, targetAt(x0)); ctx.lineTo(x1, targetAt(x1)); ctx.stroke(); ctx.restore();
+    const bx = lerp(x0, x1, 0.5);
+    ctx.save(); ctx.translate(bx, bladeY); ctx.rotate(sceneT * 16);
+    ctx.fillStyle = '#c9d7e5'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, rr = i % 2 ? 27 : 20; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.translate(bx, bladeY);
+    ctx.beginPath(); ctx.arc(0, 0, 16, 0, TAU); ctx.fillStyle = '#8fd9ff'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+    drawFace(0, 0, 10, 'work'); ctx.restore();
+    text('差 ' + Math.round(Math.abs(bladeY - ty)) + ' px', bx + 34, bladeY - 22, 10, Math.abs(bladeY - ty) <= 12 ? '#2f7a45' : '#b5352b', 'left', '900');
+    text('保持在線上：' + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + AH - 6, 10, INK, 'center', '800');
   };
+  o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
   return o;
 }
 
-/* ---------------- STEP 12 晶片出貨大考驗 ---------------- */
-function G_package() {
-  const o = { time: null, over: false, hud: '第 1/14 顆' };
-  let idx = 0, correct = 0, wrong = 0, phase = 'judge', timer = 4.6, limit = 4.6;
-  let chip = null, flyT = 0, flyPass = true, feedback = null, feedbackT = 0, doneT = 0;
-  const boxX = 106, boxY = 420, binX = 402, binY = 420;
-  function makeChip() {
-    let v = rand(3.25, 3.36), le = rand(10, 34), te = rand(42, 72), bad = Math.random() < 0.45;
-    let why = '';
-    if (bad) {
-      const k = randi(0, 2);
-      if (k === 0) { v = Math.random() < 0.5 ? rand(3.08, 3.185) : rand(3.415, 3.49); why = '電壓超規'; }
-      else if (k === 1) { le = rand(52, 68); why = '漏電流超規'; }
-      else { te = rand(87, 98); why = '溫度超規'; }
-    }
-    const badNow = v < 3.2 || v > 3.4 || le > 50 || te > 85;
-    return { v, le: Math.round(le), te: Math.round(te), bad: badNow, why: why || '規格正常' };
+/* 12. 封裝測試：判斷合格 */
+function A_package() {
+  const o = { title: '這顆晶片能出貨嗎？', tip: '點 PASS／FAIL，或按 →／←', limit: 3.0, done: false, t: 0 };
+  let v = rand(3.26, 3.35), le = rand(10, 32), te = rand(44, 70), bad = Math.random() < 0.45;
+  let answered = false, correct = false;
+  if (bad) {
+    const k = randi(0, 2);
+    if (k === 0) v = Math.random() < 0.5 ? rand(3.10, 3.18) : rand(3.42, 3.48);
+    else if (k === 1) le = rand(52, 64);
+    else te = rand(87, 95);
   }
-  function nextChip() {
-    chip = makeChip();
-    phase = 'judge';
-    limit = lerp(4.6, 1.8, idx / 13);
-    timer = limit;
-    feedback = null;
-    o.hud = '第 ' + (idx + 1) + '/14 顆';
-  }
-  function resolve(isPass, timeout) {
-    if (phase !== 'judge' || !chip) return;
-    const right = !timeout && (isPass !== chip.bad);
-    if (right) { correct++; addCombo(); Sfx.good(); } else { wrong++; breakCombo(); Sfx.bad(); }
-    feedback = {
-      right, pass: isPass, timeout: !!timeout, bad: chip.bad, why: chip.why,
-      text: timeout ? '太慢了！' : right ? '判斷正確！' : '看錯了！'
-    };
-    feedbackT = 0;
-    phase = 'fly'; flyT = 0; flyPass = isPass;
-    Sfx.beep(isPass ? 620 : 260, 0.09, 'square', 0.12, isPass ? 880 : 180);
-  }
-  function advance() {
-    idx++;
-    if (idx >= 14) {
-      o.over = true;
-      o.hud = '測試完成';
-      return;
-    }
-    nextChip();
-  }
-  nextChip();
+  const isBad = v < 3.2 || v > 3.4 || le > 50 || te > 85;
+  const choose = (pass) => {
+    if (answered) return;
+    answered = true;
+    correct = pass !== isBad;
+    o.done = true;
+    if (correct) { Sfx.good(); FX.burst(ACX, AT + 76, ['#8dffa8', '#ffffff'], 12, 130, 'star'); }
+    else { Sfx.bad(); FX.text(ACX, AT + 60, '看錯了！', '#ffb0a0', 16); }
+  };
   o.down = () => {};
-  o.move = () => {};
-  o.up = () => {};
-  o.key = (k, down) => {
-    if (!down || phase !== 'judge') return;
-    if (k === 'ArrowRight' || k === 'd' || k === 'D') resolve(true, false);
-    if (k === 'ArrowLeft' || k === 'a' || k === 'A') resolve(false, false);
+  o.move = () => {}; o.up = () => {};
+  o.key = (k, d) => {
+    if (!d) return;
+    if (k === 'ArrowRight' || k === 'd' || k === 'D') choose(true);
+    if (k === 'ArrowLeft' || k === 'a' || k === 'A') choose(false);
   };
-  o.update = (dt) => {
-    if (phase === 'judge') {
-      timer -= dt;
-      if (timer <= 0) resolve(false, true);
-    } else if (phase === 'fly') {
-      flyT += dt;
-      feedbackT += dt;
-      if (flyT > 0.6) { advance(); }
-    }
-    if (o.over && doneT === 0) doneT = 0.001;
-  };
-  o.score = () => clamp(correct / 14 * 100, 0, 100);
-  function drawChipShape(x, y, w, h, c) {
-    ctx.save(); ctx.translate(x, y);
-    fillRR(-w / 2, -h / 2, w, h, 7, '#3b4e6b', INK, 2.5);
-    const g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-    g.addColorStop(0, '#9fd8ff'); g.addColorStop(1, '#3a87bd');
-    fillRR(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10, 4, g, '#204b68', 1.5);
-    ctx.fillStyle = '#ffd86b';
-    ctx.fillRect(-w * 0.16, -h * 0.22, w * 0.32, h * 0.06);
-    ctx.fillRect(-w * 0.04, -h * 0.22, w * 0.06, h * 0.44);
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = '#c9b27a';
-      ctx.fillRect(-w / 2 - 5, -h * 0.28 + i * h * 0.26, 5, h * 0.13);
-      ctx.fillRect(w / 2, -h * 0.28 + i * h * 0.26, 5, h * 0.13);
-    }
-    drawFace(0, h * 0.12, w * 0.22, 'happy');
-    ctx.restore();
-  }
+  o.update = () => {};
   o.draw = () => {
-    // conveyor
-    fillRR(60, 296, 420, 26, 10, '#7d8fa4', INK, 2.5);
-    ctx.save(); for (let i = 0; i < 9; i++) { ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(78 + i * 44 + (sceneT * 30 % 44), 302, 16, 4); } ctx.restore();
-    // probe
-    fillRR(128, 128, 24, 150, 8, '#6b7f96', INK, 2.5);
-    fillRR(96, 108, 90, 42, 12, '#c6d6e5', INK, 2.5);
-    text('測試探針台', 141, 268, 10, '#41586f', 'center', '700');
-    drawFace(141, 148, 11, 'work');
-    // box & bin
-    const bg = ctx.createLinearGradient(boxX - 54, boxY - 40, boxX + 54, boxY + 40);
-    bg.addColorStop(0, '#e2b877'); bg.addColorStop(1, '#b8833e');
-    fillRR(boxX - 58, boxY - 44, 116, 88, 10, bg, INK, 3);
-    text('出貨箱', boxX, boxY + 8, 14, '#5c3e16', 'center', '900');
-    ctx.strokeStyle = '#8a6235'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(boxX, boxY - 44); ctx.lineTo(boxX, boxY + 44); ctx.stroke();
-    fillRR(binX - 54, binY - 42, 108, 84, 12, '#9aa6b2', INK, 3);
-    text('報廢桶', binX, binY + 8, 13, '#394653', 'center', '900');
-    ctx.strokeStyle = '#56616d'; ctx.lineWidth = 2;
-    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(binX - 34, binY - 20 + i * 16); ctx.lineTo(binX + 34, binY - 20 + i * 16); ctx.stroke(); }
-    // chip
-    if (chip && (phase === 'judge' || phase === 'fly')) {
-      let x = 340, y = 236, rot = 0;
-      if (phase === 'fly') {
-        const k = clamp(flyT / 0.6, 0, 1);
-        const destX = flyPass ? boxX : binX, destY = flyPass ? boxY - 18 : binY - 16;
-        x = lerp(340, destX, easeOut(k));
-        y = lerp(236, destY, easeOut(k)) - Math.sin(k * Math.PI) * 90;
-        rot = k * 7;
-      } else {
-        y = 236 + Math.sin(sceneT * 3) * 4;
-      }
-      ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
-      drawChipShape(0, 0, 84, 64, chip);
-      ctx.restore();
-      if (phase === 'judge') {
-        text('DIE #' + (idx + 1), 340, 170, 13, '#41586f', 'center', '800');
-      }
-    }
-    // feedback
-    if (feedback) {
-      const col = feedback.right ? '#2f7a45' : '#b5352b';
-      fillRR(230, 100, 250, 60, 14, 'rgba(255,255,255,.95)', col, 2.5);
-      text(feedback.text, 355, 120, 16, col, 'center', '900');
-      text((feedback.bad ? '不合格' : '合格') + '：' + feedback.why, 355, 143, 11, '#5d7187', 'center', '700');
-    }
-    // info panel
-    card(560, 92, 348, 298, 'rgba(255,255,255,.95)', INK, 18);
-    text('晶片規格檢查', 734, 116, 18, INK, 'center', '900');
-    text('合格規格', 734, 140, 11, '#6a7f93', 'center', '700');
-    const rows = [
-      { name: '電壓', val: chip ? chip.v.toFixed(2) + ' V' : '--', ok: chip && chip.v >= 3.2 && chip.v <= 3.4, spec: '3.20 ～ 3.40 V' },
-      { name: '漏電流', val: chip ? chip.le + ' µA' : '--', ok: chip && chip.le <= 50, spec: '≤ 50 µA' },
-      { name: '溫度', val: chip ? chip.te + ' °C' : '--', ok: chip && chip.te <= 85, spec: '≤ 85 °C' }
+    const cx = AL + 88, cy = AT + 82;
+    drawChipIcon(cx, cy, 38);
+    const specs = [
+      { name: '電壓', val: v.toFixed(2) + ' V', ok: v >= 3.2 && v <= 3.4, spec: '3.20〜3.40' },
+      { name: '漏電流', val: Math.round(le) + ' µA', ok: le <= 50, spec: '≤50' },
+      { name: '溫度', val: Math.round(te) + ' °C', ok: te <= 85, spec: '≤85' }
     ];
-    rows.forEach((r, i) => {
-      const y = 172 + i * 62;
-      fillRR(586, y, 296, 52, 12, r.ok ? '#f1fff5' : '#fff1ef', r.ok ? '#7fd096' : '#eaa59c', 2);
-      text(r.name, 604, y + 16, 13, '#41586f', 'left', '800');
-      text(r.spec, 604, y + 36, 10, '#7a8fa2', 'left', '600');
-      text(r.val, 864, y + 25, 23, r.ok ? '#2f7a45' : '#b5352b', 'right', '900');
+    specs.forEach((s, i) => {
+      const y = AT + 26 + i * 40;
+      fillRR(AL + 158, y, 238, 33, 9, s.ok ? '#f1fff5' : '#fff1ef', s.ok ? '#7fd096' : '#eaa59c', 1.5);
+      text(s.name, AL + 172, y + 12, 10, '#41586f', 'left', '800');
+      text(s.spec, AL + 172, y + 24, 8, '#7a8fa2', 'left', '600');
+      text(s.val, AL + 382, y + 16, 15, s.ok ? '#2f7a45' : '#b5352b', 'right', '900');
     });
-    // timer bar
-    const ratio = phase === 'judge' ? clamp(timer / Math.max(0.1, limit), 0, 1) : 0;
-    fillRR(586, 358, 296, 10, 5, '#e1e9f1');
-    fillRR(586, 358, 296 * ratio, 10, 5, ratio < 0.28 ? '#e85252' : '#2f9fd8');
-    text(phase === 'judge' ? '剩餘 ' + timer.toFixed(1) + ' 秒' : '搬運中…', 734, 380, 11, '#5d7187', 'center', '700');
-    // buttons
-    button('pass', 560, 414, 164, 64, 'PASS ✓', () => { if (phase === 'judge') resolve(true, false); }, { color: 'green', size: 20, radius: 16, disabled: phase !== 'judge' });
-    button('fail', 744, 414, 164, 64, 'FAIL ✗', () => { if (phase === 'judge') resolve(false, false); }, { color: 'red', size: 20, radius: 16, disabled: phase !== 'judge' });
-    text('→ PASS　·　← FAIL', 734, 496, 12, '#41586f', 'center', '800');
-    text('出貨 ' + correct + '　報廢 ' + wrong + '　· 正確判斷 ' + correct + '/14', 480, 520, 12, INK, 'center', '800');
+    if (!answered) {
+      button('apass', AL + 162, AT + 156, 108, 32, 'PASS ✓', () => choose(true), { color: 'green', size: 13, radius: 9 });
+      button('afail', AL + 288, AT + 156, 108, 32, 'FAIL ✗', () => choose(false), { color: 'red', size: 13, radius: 9 });
+    } else {
+      text(correct ? '判斷正確！' : '判斷錯誤！', ACX, AT + 172, 14, correct ? '#2f7a45' : '#b5352b', 'center', '900');
+    }
   };
+  o.score = () => (answered && correct ? 100 : 0);
   return o;
 }
-
-/* ---------------- LEVEL DATA ---------------- */
-const LEVELS = [
-  {
-    name: '沙子大掃除', icon: '🏜️', real: '矽砂提煉', en: 'Sand Purification', stage: 1, mini: 'flame',
-    goal: '20 秒內點掉 24 顆生氣雜質，把沙子純化成電子級材料！點到好沙子會扣 4 分。',
-    how: '用滑鼠或手指點擊畫面上的雜質。雜質會慢慢亂跑，動作要快！',
-    knowledge: '石英砂（SiO₂）先與碳在電弧爐中還原成冶金級矽，再經西門子法等化學純化，製成電子級多晶矽。純度可達 99.999999999%（11 個 9）。',
-    create: G_purify
-  },
-  {
-    name: '神奇熔爐', icon: '🔥', real: '柴氏長晶法', en: 'Czochralski Growth', stage: 1, mini: 'flame',
-    goal: '16 秒內讓拉速指針盡量待在綠色安全區間，長出一根粗細均勻的單晶矽棒。',
-    how: '按住滑鼠／手指／空白鍵加速，放開減速。指針太低就加速，太高就放開。',
-    knowledge: '柴氏長晶法把晶種浸入約 1420°C 的熔融矽，一邊旋轉一邊緩慢上拉，長成單晶矽棒。拉速會影響晶棒直徑：太快變細，太慢變粗。',
-    create: G_crystal
-  },
-  {
-    name: '切切樂', icon: '🪚', real: '晶圓切片', en: 'Wafer Slicing', stage: 1, mini: 'wafer',
-    goal: '把晶棒切成 8 片晶圓。每片厚度越接近 56 px 分數越高，太厚太薄都不行！',
-    how: '晶棒會持續送料。在厚度標記接近綠色目標線時點擊或按空白鍵切下。',
-    knowledge: '使用鑽石線鋸將晶棒切成薄片。12 吋晶圓厚度約 775 µm，厚度不均會影響後續製程與良率。',
-    create: G_slice
-  },
-  {
-    name: '晶圓美容師', icon: '✨', real: '研磨與拋光', en: 'Grinding & CMP', stage: 1, mini: 'gear',
-    goal: '16 秒內把晶圓表面的粗糙斑點全部磨亮。平坦面積越高，分數越高！',
-    how: '按住研磨墊並拖動。原地不動沒有效果，要來回移動才能磨平。',
-    knowledge: '先研磨去除切割損傷層，再透過化學機械研磨（CMP）把表面磨成平坦鏡面。表面夠平，後續微影圖案才印得準。',
-    create: G_polish
-  },
-  {
-    name: '烤箱溫度大挑戰', icon: '🌡️', real: '氧化與薄膜沉積', en: 'Oxidation & Deposition', stage: 2, mini: 'flame',
-    goal: '18 秒內讓烤箱三個區域都維持在 970〜1030°C。三區達標時間越長越好！',
-    how: '點擊烤箱區域，或按鍵盤 1、2、3 加熱，每次 +28°C。小心冷氣流偷襲！',
-    knowledge: '高溫氧氣可使矽表面長出二氧化矽絕緣層；CVD 則利用氣體反應沉積薄膜。溫度均勻才能讓整片晶圓的膜厚一致。',
-    create: G_thermal
-  },
-  {
-    name: '均勻抹醬大作戰', icon: '💧', real: '光阻塗佈', en: 'Photoresist Coating', stage: 2, mini: 'drop',
-    goal: '先對準晶圓中心滴下光阻，再於 8 秒內把轉速維持在 2600〜3400 rpm。',
-    how: '第一階段點擊滴下；第二階段快速連點提高轉速。轉速會自然下降，要持續補！',
-    knowledge: '將液態光阻滴在晶圓中心，再以每分鐘數千轉高速旋轉，靠離心力讓液體均勻分布成薄膜。轉速決定膜厚。',
-    create: G_coating
-  },
-  {
-    name: '印花大師', icon: '🔦', real: '光刻曝光', en: 'Photolithography', stage: 2, mini: 'bolt',
-    goal: '依序對準三層圖案並曝光。對準誤差越小，每層分數越高！',
-    how: '拖曳紫色光罩或按方向鍵移動（Shift 精細調整）。對準後按 ⚡曝光 或 Enter。',
-    knowledge: '透過光罩使用 DUV／EUV 紫外光，把電路圖案轉印到光阻上。每一層都需要精準對準，誤差可能只有幾奈米。',
-    create: G_exposure
-  },
-  {
-    name: '挖洞高手', icon: '🫧', real: '蝕刻', en: 'Etching', stage: 2, mini: 'bolt',
-    goal: '精準挖出 5 道溝槽。挖到綠色目標深度線就停手，過頭這道就報廢！',
-    how: '溝槽會自動往下挖，速度越來越快。看準綠色深度線，點擊或按空白鍵停止。',
-    knowledge: '使用化學藥液或電漿移除沒有受到光阻保護的材料。蝕刻深度必須精準控制，太深或太淺都會影響元件。',
-    create: G_etch
-  },
-  {
-    name: '神奇調味師', icon: '⚡', real: '離子植入', en: 'Ion Implantation', stage: 2, mini: 'bolt',
-    goal: '3 波挑戰，每波 9 秒。讓每個白色開窗格剛好被打中 3 發，別浪費能量！',
-    how: '點擊白色開窗格發射光束。打中紅色保護層或超過 3 發都會浪費分數。',
-    knowledge: '將硼、磷等離子加速後打進矽晶格，改變局部導電特性。劑量必須恰到好處，過多或不足都會讓晶片特性跑掉。',
-    create: G_implant
-  },
-  {
-    name: '找碴大師', icon: '🔍', real: '晶圓檢測', en: 'Wafer Inspection', stage: 2, mini: 'wafer',
-    goal: '25 秒內在晶圓上找出 8 顆缺陷晶粒。點錯會扣 8 分，看清楚再點！',
-    how: '移動放大鏡觀察晶粒，點擊可疑的晶粒。缺陷可能是黑點、刮痕、變色或缺少金色線路。',
-    knowledge: '利用光學或電子束設備掃描晶圓，尋找微粒、刮傷、圖案缺陷，並進行晶圓電性測試，及早攔截不良品。',
-    create: G_inspect
-  },
-  {
-    name: '精準切切樂', icon: '🔪', real: '晶圓切割', en: 'Wafer Dicing', stage: 3, mini: 'gear',
-    goal: '沿著黃色切割線切完 5 刀。刀片落在 7 px 內都算命中，平均命中率越高越好！',
-    how: '上下移動滑鼠／手指，或用 ↑↓ 控制刀片。刀片有慣性，還會遇到設備震動。',
-    knowledge: '使用鑽石刀片或雷射沿著晶粒之間的切割道（Scribe Line），把晶圓切成獨立晶粒（Die）。偏移會切壞晶粒。',
-    create: G_dicing
-  },
-  {
-    name: '晶片出貨大考驗', icon: '📦', real: '封裝與測試', en: 'Packaging & Final Test', stage: 3, mini: 'chip',
-    goal: '幫 14 顆晶片做最終判斷。電壓 3.20〜3.40V、漏電流 ≤50µA、溫度 ≤85°C 才能 PASS。',
-    how: '按 → 或 PASS 按鈕讓合格品出貨；按 ← 或 FAIL 按鈕把不良品報廢。時間會越來越短！',
-    knowledge: '將晶粒黏到基板、進行打線或覆晶、封膠成為 IC，再進行最終測試（FT）。只有符合規格的良品才能出貨。',
-    create: G_package
+function drawChipIcon(x, y, s) {
+  fillRR(x - s, y - s * 0.72, s * 2, s * 1.44, 6, '#3b4e6b', INK, 2);
+  const g = ctx.createLinearGradient(x - s, y - s, x + s, y + s);
+  g.addColorStop(0, '#9fd8ff'); g.addColorStop(1, '#3a87bd');
+  fillRR(x - s + 6, y - s * 0.72 + 6, s * 2 - 12, s * 1.44 - 12, 4, g, '#204b68', 1);
+  ctx.fillStyle = '#ffd86b';
+  ctx.fillRect(x - s * 0.18, y - s * 0.2, s * 0.36, 4);
+  ctx.fillRect(x - 2, y - s * 0.2, 4, s * 0.44);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = '#c9b27a';
+    ctx.fillRect(x - s - 5, y - s * 0.3 + i * s * 0.28, 5, 5);
+    ctx.fillRect(x + s, y - s * 0.3 + i * s * 0.28, 5, 5);
   }
-];
+  drawFace(x, y + s * 0.18, s * 0.25, 'happy');
+}
 
-/* ---------------- input ---------------- */
+/* ================================================================
+   班次結算 / 最終成績
+   ================================================================ */
+function updateResult(dt) {
+  if (!result) return;
+  result.t += dt;
+  result.shown = result.score * Math.min(1, result.t / 1.15);
+  if (result.stars > 0) {
+    for (let i = 0; i < result.stars; i++) {
+      const at = 0.62 + i * 0.22;
+      if (result.t >= at && result.sfxStar < i) {
+        result.sfxStar = i; Sfx.star(i);
+        FX.stars(480 - 78 + i * 78, 278, '#ffd93d');
+      }
+    }
+  }
+  if (!result.confetti && result.stars === 3 && result.t > 1.1) {
+    result.confetti = true;
+    for (let i = 0; i < 4; i++) FX.burst(rand(260, 700), rand(110, 300), ['#ffd93d', '#7fe0a0', '#7fd4ff', '#ff9db0'], 18, 220, 'star');
+  }
+}
+function drawResult() {
+  if (!result) { backToMap(); return; }
+  const st = STAGES[result.def.stage - 1];
+  drawBackdrop({ top: '#f8feff', bottom: st.bg });
+  FX.drawWorld();
+  card(230, 34, 500, 432, '#ffffff', INK, 22);
+  fillRR(230, 34, 500, 74, 22, st.edge, INK, 3);
+  fillRR(230, 84, 500, 24, 0, st.edge);
+  text('班次結束', 252, 70, 15, '#ffffff', 'left', '800', st.deep, 3);
+  text(result.def.name, 480, 69, 23, '#ffffff', 'center', '900', st.deep, 5);
+  muteButton(902, 10);
+
+  text(result.complete ? '訂單全部完成！' : '訂單沒有出完……', 480, 126, 14, result.complete ? '#2f7a45' : '#b5352b', 'center', '800');
+  text(String(Math.round(result.shown)), 480, 180, 62, st.deep, 'center', '900');
+  fillRR(312, 221, 336, 10, 5, '#e4ebf3');
+  fillRR(312, 221, 336 * clamp(result.shown / 100, 0, 1), 10, 5, st.edge);
+
+  const visStars = result.t > 0.55 ? Math.min(result.stars, Math.floor((result.t - 0.55) / 0.22) + 1) : 0;
+  for (let i = 0; i < 3; i++) {
+    const on = i < result.stars && i < visStars;
+    const sc = on ? 1 + Math.sin(Math.min(1, (result.t - (0.55 + i * 0.22)) / 0.22) * Math.PI) * 0.18 : 1;
+    drawStar(480 + (i - 1) * 82, 273, 30 * sc, on ? '#ffd83d' : '#e7edf3', on ? '#b78200' : '#b6c3d1');
+  }
+  text(result.t > 1.15 ? result.verdict : '結算中……', 480, 324, 18, result.t > 1.15 ? INK : '#8497aa', 'center', '900');
+
+  const infoY = 354;
+  fillRR(294, infoY, 372, 58, 12, st.soft, st.edge, 1.5);
+  text('出貨 ' + result.served + '/' + result.goal, 318, infoY + 18, 12, '#41586f', 'left', '800');
+  text('平均品質 ' + Math.round(result.avgQ) + '%', 480, infoY + 18, 12, '#41586f', 'center', '800');
+  text('失單 ' + result.expired, 642, infoY + 18, 12, result.expired ? '#b5352b' : '#41586f', 'right', '800');
+  text('剩餘時間 ' + Math.ceil(result.timeLeft) + ' 秒', 318, infoY + 41, 10, '#6b7f92', 'left', '700');
+  text('歷史最佳：' + (store.scores[result.idx] == null ? '—' : fmtScore(store.scores[result.idx]) + ' 分'), 642, infoY + 41, 10, '#6b7f92', 'right', '700');
+  if (result.record && result.t > 1.2) {
+    ctx.save(); ctx.translate(640, 180); ctx.rotate(-0.08);
+    fillRR(-48, -14, 96, 28, 9, '#ffd84a', INK, 2);
+    text('NEW RECORD', 0, 1, 12, INK, 'center', '900');
+    ctx.restore();
+  }
+
+  button('retry', 138, 484, 178, 44, '↻ 再來一次', () => { Sfx.click(); startShift(result.idx); }, { color: 'white', size: 17, radius: 13 });
+  button('map', 340, 484, 150, 44, '班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 13 });
+  const nextLabel = !result.complete ? '回班表' : result.idx >= 2 ? '🏆 最終成績' : '下一班 ▶';
+  button('next', 514, 480, 244, 48, nextLabel, () => { Sfx.click(); resultNext(); }, { color: result.complete ? 'yellow' : 'white', size: 19, radius: 14 });
+}
+function resultNext() {
+  if (!result) { backToMap(); return; }
+  if (!result.complete) { backToMap(); return; }
+  if (result.idx >= 2) {
+    if (allDone()) openFinal(); else backToMap();
+  } else {
+    startBriefing(result.idx + 1);
+  }
+}
+
+function openFinal() {
+  if (!allDone()) { backToMap(); return; }
+  const avg = composite();
+  let newBest = false;
+  if (avg > store.best + 0.0001) { store.best = avg; newBest = true; saveStore(); }
+  finalData = { avg, newBest, best: store.best, confirm: false };
+  goScene('FINAL');
+  Sfx.finalTune();
+}
+function drawFinalWafer(cx, cy, r, ratio) {
+  drawWafer(cx, cy, r, { dies: false, bg: '#eafaf0', rot: 0 });
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r * 0.93, 0, TAU); ctx.clip();
+  const n = 13, span = r * 1.72, step = span / n;
+  let inside = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const px = cx - span / 2 + i * step, py = cy - span / 2 + j * step;
+    if (Math.hypot(px + step / 2 - cx, py + step / 2 - cy) <= r * 0.94) inside++;
+  }
+  const good = Math.round(inside * clamp(ratio, 0, 1));
+  let count = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const px = cx - span / 2 + i * step, py = cy - span / 2 + j * step;
+    if (Math.hypot(px + step / 2 - cx, py + step / 2 - cy) > r * 0.94) continue;
+    const isGood = count < good; count++;
+    ctx.fillStyle = isGood ? '#54c96f' : '#e46a63';
+    ctx.globalAlpha = 0.87;
+    fillRR(px + 1, py + 1, step - 2, step - 2, 2, ctx.fillStyle);
+    ctx.globalAlpha = 0.35; ctx.strokeStyle = '#2b3a55'; ctx.lineWidth = 1;
+    ctx.strokeRect(px + 1, py + 1, step - 2, step - 2);
+  }
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.lineWidth = 4; ctx.strokeStyle = '#65788f'; ctx.stroke();
+  drawFace(cx, cy, r * 0.32, ratio >= 0.6 ? 'happy' : 'sad');
+}
+function drawFinal() {
+  drawBackdrop({ top: '#f5fff7', bottom: '#bfe9c9' });
+  text('🏆 最終成績', 480, 40, 30, '#ffffff', 'center', '900', '#17692c', 8);
+  button('home', 14, 12, 104, 34, '← 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
+  muteButton(902, 10);
+  if (!finalData || !allDone()) {
+    card(280, 170, 400, 180, '#fff', INK, 18);
+    text('尚未完成三個班次', 480, 230, 24, INK, 'center', '900');
+    text('先回到班表，把早班、中班、夜班都完成吧！', 480, 272, 16, '#546b82', 'center', '700');
+    button('map', 390, 300, 180, 42, '◀ 回班表', () => { Sfx.click(); backToMap(); }, { color: 'yellow', size: 17 });
+    return;
+  }
+  const avg = finalData.avg;
+  const grade = gradeOf(avg);
+  const totalStars = store.scores.reduce((a, s) => a + starsOf(s), 0);
+  card(38, 74, 408, 392, '#ffffff', INK, 20);
+  card(460, 74, 462, 392, '#ffffff', INK, 20);
+  text('綜合良率', 72, 108, 15, '#5c738a', 'left', '800');
+  text(avg.toFixed(1) + '%', 72, 156, 46, '#17692c', 'left', '900');
+  const gradeColors = { S: '#ffcf3d', A: '#63d98a', B: '#5eb8f0', C: '#f0a95e', D: '#e46a63' };
+  fillRR(364, 96, 56, 56, 15, gradeColors[grade], INK, 3);
+  text(grade, 392, 124, 32, '#ffffff', 'center', '900', 'rgba(43,58,85,.55)', 3);
+  drawFinalWafer(240, 296, 104, avg / 100);
+  text('★ ' + totalStars + ' / 9 顆星', 240, 424, 17, '#3f5d48', 'center', '900');
+  text('晶粒綠色＝良品　紅色＝不良品', 240, 448, 11, '#70857a', 'center', '600');
+
+  text('三個班次成績', 492, 106, 16, '#41586f', 'left', '900');
+  SHIFTS.forEach((sh, i) => {
+    const x = 508 + i * 130;
+    const v = clamp(store.scores[i] || 0, 0, 100);
+    const h = 198 * v / 100;
+    const st = STAGES[sh.stage - 1];
+    fillRR(x, 174, 96, 198, 8, 'rgba(43,58,85,.08)');
+    fillRR(x, 372 - h, 96, Math.max(4, h), 8, st.edge);
+    text(String(Math.round(v)), x + 48, 372 - h - 12, 12, st.deep, 'center', '900');
+    text(sh.short, x + 48, 392, 11, '#5f7488', 'center', '800');
+    const sn = starsOf(v);
+    for (let k = 0; k < 3; k++) drawStar(x + 30 + k * 18, 412, 6.5, k < sn ? '#ffd83d' : '#dbe5ee', k < sn ? '#a87900' : '#b6c3d1');
+  });
+  wrapText(verdictOf(avg), 492, 432, 400, 13, 17, '#2b3a55', '700');
+  text('歷史最佳綜合良率：' + finalData.best.toFixed(1) + '%' + (finalData.newBest ? '　新紀錄！' : ''), 492, 454, 10, '#4f6a53', 'left', '800');
+
+  button('map', 236, 490, 170, 40, '◀ 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
+  const label = finalData.confirm ? '⚠ 再按一次重新挑戰' : '↻ 重新挑戰三班';
+  button('restart', 434, 484, 300, 48, label, () => {
+    if (!finalData.confirm) { finalData.confirm = true; Sfx.warn(); return; }
+    Sfx.click();
+    store.scores = new Array(3).fill(null);
+    saveStore();
+    result = null; finalData = null; shift = null;
+    goScene('MAP');
+  }, { color: finalData.confirm ? 'red' : 'green', size: 18, radius: 14 });
+}
+
+/* ================================================================
+   輸入、主迴圈、除錯與測試
+   ================================================================ */
+function clickTarget(x, y) {
+  const hit = (o, pad) => x >= o.x - o.w / 2 - pad && x <= o.x + o.w / 2 + pad && y >= o.y - o.h / 2 - pad && y <= o.y + o.h / 2 + pad;
+  if (hit(SOURCE, 24)) return { kind: 'source', idx: 0 };
+  if (hit(SHIPPING, 24)) return { kind: 'shipping', idx: 0 };
+  for (const s of STATIONS) if (hit(s, 10)) return { kind: 'station', idx: s.idx };
+  return null;
+}
+function kitchenDown(x, y) {
+  if (!shift || shift.phase !== 'play' || shift.paused) return;
+  const t = clickTarget(x, y);
+  if (t) {
+    shift.pending = { kind: t.kind, idx: t.idx };
+    shift.target = approachPoint(t.kind, t.idx);
+    const c = interactCenter(t.kind, t.idx);
+    if (dist(shift.player.x, shift.player.y, c.x, c.y) <= c.r) {
+      shift.pending = null; shift.target = null;
+      interact(t.kind, t.idx);
+    }
+  } else {
+    shift.pending = null;
+    shift.target = { x: clamp(x, 42, 918), y: clamp(y, 100, 518) };
+  }
+}
+function kitchenE() {
+  if (!shift || shift.action || shift.phase !== 'play') return;
+  const near = nearestInteract();
+  if (near) interact(near.kind, near.idx);
+  else { say('先靠近工作站或原料區，再按 E', '#ffd0a0'); Sfx.bad(); }
+}
 function onDown(x, y) {
   if (hitButtons(x, y)) return;
-  if (scene === 'TITLE') return;
+  if (scene === 'TITLE' || scene === 'BRIEFING' || scene === 'RESULT' || scene === 'FINAL') return;
   if (scene === 'MAP') { mapHit(x, y); return; }
-  if (scene === 'BRIEFING') return;
-  if (scene === 'RESULT' || scene === 'FINAL') return;
-  if (scene === 'PLAY' && play) {
-    if (play.paused || play.phase === 'prep') return;
-    if (play.phase === 'walk') {
-      const onStation = x > 350 && x < 610 && y > 150 && y < 370;
-      play.chef.tx = onStation ? 480 : clamp(x, 70, 890);
-      play.chef.ty = onStation ? 340 : clamp(y, 128, 505);
+  if (scene === 'PLAY' && shift) {
+    if (shift.paused || shift.phase === 'prep' || shift.phase === 'done') return;
+    if (shift.action) {
+      if (shift.action.down) shift.action.down(x, y);
       return;
     }
-    if (play.phase === 'game' && play.level && !play.level.over && play.level.down) play.level.down(x, y);
+    kitchenDown(x, y);
   }
 }
 function onMove(x, y) {
-  if (scene === 'PLAY' && play && !play.paused) {
-    if (play.phase === 'walk') {
-      // 觸控拖曳也能移動
-      if (pointer.down) {
-        play.chef.tx = clamp(x, 70, 890);
-        play.chef.ty = clamp(y, 128, 505);
-      }
-    } else if (play.phase === 'game' && play.level && play.level.move) play.level.move(x, y);
+  if (scene !== 'PLAY' || !shift || shift.paused) return;
+  if (shift.action) { if (shift.action.move) shift.action.move(x, y); return; }
+  if (pointer.down && !shift.pending && shift.phase === 'play') {
+    shift.target = { x: clamp(x, 42, 918), y: clamp(y, 100, 518) };
   }
 }
 function onUp(x, y) {
-  if (scene === 'PLAY' && play && !play.paused && play.phase === 'game' && play.level && play.level.up) play.level.up(x, y);
+  if (scene === 'PLAY' && shift && !shift.paused && shift.action && shift.action.up) shift.action.up(x, y);
 }
 function escapeAction() {
   if (scene === 'TITLE') return;
   if (scene === 'MAP') { Sfx.click(); goScene('TITLE'); return; }
   if (scene === 'BRIEFING') { Sfx.click(); backToMap(); return; }
-  if (scene === 'PLAY') { Sfx.click(); togglePause(); return; }
-  if (scene === 'RESULT') { Sfx.click(); backToMap(); return; }
-  if (scene === 'FINAL') { Sfx.click(); backToMap(); return; }
+  if (scene === 'PLAY') { if (shift) togglePause(); return; }
+  if (scene === 'RESULT' || scene === 'FINAL') { Sfx.click(); backToMap(); return; }
 }
-function handleKey(k, down) {
-  if (scene === 'TITLE') {
-    if (down && (k === 'Enter' || k === ' ')) { Sfx.click(); goScene('MAP'); }
-  } else if (scene === 'MAP') {
-    if (down && k === 'Enter') { Sfx.click(); startBriefing(allDone() ? 11 : nextUnfinished()); }
-  } else if (scene === 'BRIEFING') {
-    if (down && k === 'Enter') { Sfx.click(); startLevel(selectedIdx); }
-  } else if (scene === 'RESULT') {
-    if (down && k === 'Enter') { Sfx.click(); resultNext(); }
-  } else if (scene === 'PLAY' && play) {
-    if (play.paused) return;
-    if (play.phase === 'walk') {
-      if (down && (k === 'e' || k === 'E' || k === ' ' || k === 'Enter')) {
-        if (dist(play.chef.x, play.chef.y, 480, 330) < 100) enterStation();
-      }
+function keyDown(k, repeat) {
+  if (k === 'm' || k === 'M') { toggleMute(); return; }
+  if (k === 'Escape') { escapeAction(); return; }
+  if (scene === 'TITLE') { if (!repeat && (k === 'Enter' || k === ' ')) { Sfx.click(); goScene('MAP'); } return; }
+  if (scene === 'MAP') { if (!repeat && k === 'Enter') { Sfx.click(); startBriefing(allDone() ? 0 : nextUnfinished()); } return; }
+  if (scene === 'BRIEFING') { if (!repeat && k === 'Enter') { Sfx.click(); startShift(selectedShift); } return; }
+  if (scene === 'RESULT') { if (!repeat && k === 'Enter') { Sfx.click(); resultNext(); } return; }
+  if (scene === 'FINAL') { if (!repeat && k === 'Enter') { Sfx.click(); backToMap(); } return; }
+  if (scene === 'PLAY' && shift) {
+    if (shift.paused) return;
+    if (shift.phase !== 'play') return;
+    if (shift.action) {
+      if (!repeat && shift.action.key) shift.action.key(k, true);
       return;
     }
-    if (play.phase === 'game' && play.level && play.level.key && !play.level.over) play.level.key(k, down);
+    if (!repeat && (k === 'e' || k === 'E' || k === ' ' || k === 'Enter')) { kitchenE(); return; }
   }
+}
+function keyUp(k) {
+  keys[k] = false;
+  if (scene === 'PLAY' && shift && !shift.paused && shift.action && shift.action.key) shift.action.key(k, false);
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -3056,7 +2504,7 @@ window.addEventListener('pointerup', (e) => {
 }, { passive: true });
 window.addEventListener('pointercancel', () => {
   pointer.down = false;
-  onUp(pointer.x, pointer.y);
+  if (scene === 'PLAY' && shift && shift.action && shift.action.up) shift.action.up(pointer.x, pointer.y);
 });
 
 window.addEventListener('keydown', (e) => {
@@ -3064,28 +2512,24 @@ window.addEventListener('keydown', (e) => {
   if (k === ' ' || k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Enter') e.preventDefault();
   ensureAudio();
   keys[k] = true;
-  if (k === 'm' || k === 'M') { toggleMute(); return; }
-  if (k === 'Escape') { escapeAction(); return; }
-  if (scene === 'PLAY' && play && play.paused) return;
-  handleKey(k, true);
+  keyDown(k, e.repeat);
 }, { passive: false });
 window.addEventListener('keyup', (e) => {
-  keys[e.key] = false;
-  if (scene === 'PLAY' && play && play.phase === 'game' && play.level && play.level.key) play.level.key(e.key, false);
+  keyUp(e.key);
 });
 window.addEventListener('blur', () => {
   keys = {};
-  if (play && play.level && play.level.key) play.level.key(' ', false);
+  if (shift && shift.action && shift.action.key) shift.action.key(' ', false);
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) lastFrame = performance.now();
 });
 
-/* ---------------- scene loop ---------------- */
+/* ---------------- loop ---------------- */
 function update(dt) {
   sceneT += dt;
   FX.update(dt);
-  if (scene === 'PLAY') updatePlay(dt);
+  if (scene === 'PLAY') updateShift(dt);
   else if (scene === 'RESULT') updateResult(dt);
 }
 function draw() {
@@ -3093,13 +2537,11 @@ function draw() {
   ctx.clearRect(0, 0, W, H);
   BTNS.length = 0;
   ctx.save();
-  if (FX.shake > 0) {
-    ctx.translate(rand(-FX.shake, FX.shake) * 0.35, rand(-FX.shake, FX.shake) * 0.35);
-  }
+  if (FX.shake > 0) ctx.translate(rand(-FX.shake, FX.shake) * 0.35, rand(-FX.shake, FX.shake) * 0.35);
   if (scene === 'TITLE') drawTitle();
   else if (scene === 'MAP') drawMap();
   else if (scene === 'BRIEFING') drawBriefing();
-  else if (scene === 'PLAY') drawPlay();
+  else if (scene === 'PLAY') drawShift();
   else if (scene === 'RESULT') drawResult();
   else if (scene === 'FINAL') drawFinal();
   ctx.restore();
@@ -3109,7 +2551,7 @@ function drawCrash(err) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = 'rgba(20,30,45,.92)'; ctx.fillRect(0, 0, W, H);
   text('遊戲發生錯誤', 480, 220, 28, '#ffb0a0', 'center', '900');
-  text(String(err && err.message || err).slice(0, 80), 480, 262, 13, '#ffffff', 'center', '600');
+  text(String((err && err.message) || err).slice(0, 80), 480, 262, 13, '#ffffff', 'center', '600');
   text('按 F5 重新載入，或回報此訊息。', 480, 298, 14, '#b9cee0', 'center', '700');
 }
 let lastFrame = performance.now();
@@ -3127,147 +2569,207 @@ function frame(now) {
 /* ---------------- debug ---------------- */
 window.__wf = {
   jump(n) {
-    const i = clamp((parseInt(n, 10) || 1) - 1, 0, 11);
-    startLevel(i, true);
-    enterStation();
+    const i = clamp((parseInt(n, 10) || 1) - 1, 0, 2);
+    startShift(i, true);
     return this.state();
   },
   tick(dt, times) {
     const d = clamp(Number(dt) || 0.016, 0.001, 0.05);
-    const n = clamp(parseInt(times, 10) || 1, 1, 20000);
+    const n = clamp(parseInt(times, 10) || 1, 1, 30000);
     for (let i = 0; i < n; i++) update(d);
     return this.state();
   },
   reset() {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
-    store.scores = new Array(12).fill(null);
+    store.scores = new Array(3).fill(null);
     store.best = 0;
-    saveEnabled = false;
-    result = null; finalData = null; play = null;
+    result = null; finalData = null; shift = null;
     goScene('TITLE');
     return this.state();
   },
   state() {
-    let live = null;
-    try { if (play && play.level) live = play.level.score(); } catch (e) { live = null; }
     return {
-      scene, level: curIdx + 1, phase: play ? play.phase : null,
-      paused: play ? !!play.paused : false,
-      time: play && play.level ? play.level.time : null,
-      over: play && play.level ? !!play.level.over : false,
-      live, scores: store.scores.slice(), best: store.best, combo
+      scene, shift: shift ? shift.idx + 1 : null,
+      phase: shift ? shift.phase : null,
+      served: shift ? shift.served : null,
+      goal: shift ? shift.def.goal : null,
+      time: shift ? shift.time : null,
+      patience: shift && shift.order ? shift.order.patience : null,
+      waferStep: shift && shift.wafer ? shift.wafer.step : null,
+      player: shift ? { x: Math.round(shift.player.x), y: Math.round(shift.player.y) } : null,
+      msg: shift ? shift.msg : null,
+      action: shift && shift.action ? shift.action.title : null,
+      paused: shift ? !!shift.paused : false,
+      resultScore: result ? result.score : null,
+      scores: store.scores.slice(), best: store.best, combo
     };
   },
-  levels: () => LEVELS.length
+  shifts: () => 3,
+  stations: () => STATIONS.length
 };
 
-function runSelfTest() {
-  const snapScores = store.scores.slice();
-  const snapBest = store.best;
-  const prevSave = saveEnabled;
-  saveEnabled = false;
-  const out = { levels: [], errors: [], draws: [], checks: {} };
-  const runOne = (i, mode) => {
-    result = null; play = null;
-    startLevel(i, true);
-    enterStation();
-    try { draw(); } catch (e) { out.draws.push('L' + (i + 1) + ' draw: ' + (e && e.message)); }
-    let steps = 0;
-    while (scene === 'PLAY' && steps < 6000) {
-      if (mode === 'fuzz') {
-        const gp = play && play.level;
-        if (gp) {
-          if (steps % 7 === 0 && gp.down) gp.down(rand(20, 940), rand(80, 530));
-          else if (steps % 7 === 2 && gp.move) gp.move(rand(20, 940), rand(80, 530));
-          else if (steps % 7 === 4 && gp.up) gp.up(rand(20, 940), rand(80, 530));
-          if (steps % 11 === 0 && gp.key) gp.key(pick([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'e', '1', '2', '3', 'Enter', 'Shift']), true);
-          if (steps % 23 === 0 && gp.key) gp.key(pick([' ', 'ArrowUp', 'ArrowLeft', 'Enter']), false);
-        }
-      }
-      update(0.05);
-      steps++;
-    }
-    const sc = result ? result.score : null;
-    const ok = scene === 'RESULT' && sc !== null && sc >= 0 && sc <= 100;
-    out.levels.push({ level: i + 1, mode, scene, score: sc, steps, ok });
-    if (!ok) out.errors.push('L' + (i + 1) + '/' + mode + ' -> ' + scene + ' score=' + sc + ' steps=' + steps);
-    goScene('MAP');
-  };
-  try {
-    for (let i = 0; i < 12; i++) { runOne(i, 'idle'); runOne(i, 'fuzz'); }
-    ['TITLE', 'MAP'].forEach((s) => { goScene(s); try { draw(); } catch (e) { out.draws.push(s + ': ' + e.message); } });
-    startBriefing(0); try { draw(); } catch (e) { out.draws.push('BRIEFING: ' + e.message); }
-    result = { idx: 0, raw: 90, bonus: 4, score: 94, prevBest: 80, newRecord: true, stars: 3, shown: 0, t: 0, sfxStar: -1, verdict: verdictOf(94), confetti: false };
-    goScene('RESULT'); try { draw(); } catch (e) { out.draws.push('RESULT: ' + e.message); }
-    store.scores = new Array(12).fill(82);
-    store.best = 64;
-    openFinal(); try { draw(); } catch (e) { out.draws.push('FINAL: ' + e.message); }
-    out.checks.stars = starsOf(85) === 3 && starsOf(84) === 2 && starsOf(60) === 2 && starsOf(59) === 1 && starsOf(30) === 1 && starsOf(29) === 0;
-    out.checks.composite = Math.abs((composite() || 0) - 82) < 0.001;
-    out.checks.finalScene = scene === 'FINAL';
-    out.checks.levelCount = LEVELS.length === 12 && new Set(LEVELS.map((l) => l.name)).size === 12;
-    out.checks.clamp = [clamp(-5, 0, 100), clamp(150, 0, 100)].join(',') === '0,100';
-    out.checks.draws = out.draws.length === 0;
-    out.checks.allLevels = out.levels.every((r) => r.ok);
-
-    // 按鈕導覽：標題 → 地圖 → 說明 → 遊玩
-    store.scores = new Array(12).fill(null);
-    result = null; play = null;
-    goScene('TITLE'); try { draw(); } catch (e) { out.draws.push('NAV/TITLE: ' + e.message); }
-    onDown(480, 386);
-    const nav1 = scene === 'MAP';
-    try { draw(); } catch (e) { out.draws.push('NAV/MAP: ' + e.message); }
-    onDown(480, 508);
-    const nav2 = scene === 'BRIEFING';
-    try { draw(); } catch (e) { out.draws.push('NAV/BRIEF: ' + e.message); }
-    onDown(607, 505);
-    const nav3 = scene === 'PLAY' && !!play && play.phase === 'prep';
-    try { draw(); } catch (e) { out.draws.push('NAV/PLAY: ' + e.message); }
-    out.checks.nav = nav1 && nav2 && nav3;
-
-    // 12 關連續結算 → 最終成績
-    store.scores = new Array(12).fill(null);
-    result = null; play = null;
-    let chainOk = true;
+/* ---------------- self test ---------------- */
+function testSetWaferReady(step) {
+  shift.wafer = { step, q: new Array(step).fill(80) };
+  shift.player.x = STATIONS[step] ? STATIONS[step].x : 480;
+  shift.player.y = STATIONS[step] ? STATIONS[step].approachY : 300;
+}
+function testFinishStation(q) {
+  if (!shift || !shift.action) return false;
+  shift.action.score = () => q;
+  shift.action.done = true;
+  completeStationAction();
+  return true;
+}
+function autoCompleteShift(idx) {
+  startShift(idx, true);
+  const goal = SHIFTS[idx].goal;
+  for (let n = 0; n < goal; n++) {
+    shift.wafer = { step: 0, q: [] };
     for (let i = 0; i < 12; i++) {
-      startLevel(i, true);
-      enterStation();
-      if (!play || !play.level) { chainOk = false; break; }
-      play.level.over = true;
-      let guard = 0;
-      while (scene === 'PLAY' && guard < 60) { update(0.05); guard++; }
-      if (scene !== 'RESULT') { chainOk = false; break; }
-      resultNext();
+      shift.player.x = STATIONS[i].x;
+      shift.player.y = STATIONS[i].approachY;
+      startStationAction(i);
+      if (!shift.action) return false;
+      testFinishStation(88);
     }
-    out.checks.chain = chainOk && scene === 'FINAL' && allDone();
-    try { draw(); } catch (e) { out.draws.push('CHAIN/FINAL: ' + e.message); }
-
-    // localStorage 寫入／讀取往返（檔案模式不支援時標記 skip）
-    let rawSave = null;
-    try {
-      rawSave = localStorage.getItem(SAVE_KEY);
-      saveEnabled = true;
-      store.scores = [11, 22, 33, 44, 55, 66, 77, 88, 99, 12, 34, 56];
-      store.best = 55;
-      saveStore();
-      const parsed = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
-      store.scores = new Array(12).fill(null); store.best = 0;
-      loadStore();
-      out.checks.storage = Array.isArray(parsed.scores) && parsed.scores.length === 12 && parsed.scores[0] === 11 && store.scores[11] === 56 && Math.abs(store.best - 55) < 0.001;
-    } catch (e) {
-      out.checks.storage = 'skip';
+    shift.player.x = SHIPPING.approachX;
+    shift.player.y = SHIPPING.y;
+    interact('shipping', 0);
+    if (shift && shift.phase === 'done') {
+      for (let k = 0; k < 50 && scene === 'PLAY'; k++) updateShift(0.05);
     }
-    try {
-      if (rawSave === null) localStorage.removeItem(SAVE_KEY);
-      else localStorage.setItem(SAVE_KEY, rawSave);
-    } catch (e) {}
-  } catch (e) {
-    out.errors.push('FATAL ' + (e && e.stack || e));
   }
+  return scene === 'RESULT';
+}
+function actionFuzz() {
+  const errors = [];
+  startShift(1, true);
+  for (let i = 0; i < 12; i++) {
+    if (!shift || shift.phase !== 'play') { errors.push('shift ended before action ' + i); break; }
+    shift.wafer = { step: i, q: new Array(i).fill(80) };
+    shift.player.x = STATIONS[i].x;
+    shift.player.y = STATIONS[i].approachY;
+    shift.action = null;
+    startStationAction(i);
+    if (!shift.action) { errors.push('action ' + i + ' failed to start'); continue; }
+    try { draw(); } catch (e) { errors.push('action ' + i + ' draw: ' + e.message); }
+    let guard = 0;
+    while (shift.action && guard < 90) {
+      const a = shift.action;
+      if (guard % 2 === 0 && a.down) a.down(rand(AL, AL + AW), rand(AT, AT + AH));
+      if (guard % 5 === 0 && a.move) a.move(rand(AL, AL + AW), rand(AT, AT + AH));
+      if (guard % 7 === 0 && a.up) a.up(rand(AL, AL + AW), rand(AT, AT + AH));
+      if (guard % 11 === 0 && a.key) {
+        const kk = pick([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '1', '2', '3', 'Enter']);
+        a.key(kk, true);
+      }
+      updateShift(0.05);
+      guard++;
+    }
+    if (shift && shift.action) errors.push('action ' + i + ' stuck');
+    if (shift && shift.wafer && shift.wafer.q.length > i) {
+      const q = shift.wafer.q[shift.wafer.q.length - 1];
+      if (!(q >= 0 && q <= 100)) errors.push('action ' + i + ' quality ' + q);
+    } else if (shift && shift.phase === 'play') {
+      errors.push('action ' + i + ' did not record quality');
+    }
+  }
+  goScene('MAP');
+  return errors;
+}
+function navTest() {
+  store.scores = new Array(3).fill(null);
+  result = null; shift = null;
+  goScene('TITLE'); draw();
+  onDown(480, 386);
+  const a = scene === 'MAP';
+  draw();
+  onDown(480, 494);
+  const b = scene === 'BRIEFING';
+  draw();
+  onDown(607, 505);
+  const c = scene === 'PLAY' && !!shift && shift.phase === 'prep';
+  draw();
+  return a && b && c;
+}
+function storageTest() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(SAVE_KEY);
+    saveEnabled = true;
+    store.scores = [11, 66, 99]; store.best = 58;
+    saveStore();
+    const parsed = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+    store.scores = new Array(3).fill(null); store.best = 0;
+    loadStore();
+    const ok = Array.isArray(parsed.scores) && parsed.scores.length === 3 && parsed.scores[0] === 11 && store.scores[2] === 99 && Math.abs(store.best - 58) < 0.001;
+    if (raw === null) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, raw);
+    return ok;
+  } catch (e) { return 'skip'; }
+}
+function runSelfTest() {
+  const snapScores = store.scores.slice(), snapBest = store.best, prevSave = saveEnabled;
+  saveEnabled = false;
+  store.scores = new Array(3).fill(null); store.best = 0;
+  const out = { shifts: [], levels: [], errors: [], draws: [], checks: {} };
+  // idle shift: 完全不操作也要結束
+  for (let i = 0; i < 3; i++) {
+    result = null; shift = null;
+    startShift(i, true);
+    try { draw(); } catch (e) { out.draws.push('SHIFT' + i + ': ' + e.message); }
+    let guard = 0;
+    while (scene === 'PLAY' && guard < 5000) { update(0.05); guard++; }
+    const ok = scene === 'RESULT' && result && result.score >= 0 && result.score <= 100;
+    out.levels.push({ level: 'S' + (i + 1), mode: 'idle', scene, score: result ? result.score : null, steps: guard, ok });
+    if (!ok) out.errors.push('S' + (i + 1) + ' idle -> ' + scene + ' score=' + (result ? result.score : null));
+    if (result && result.stars !== 0) out.errors.push('S' + (i + 1) + ' failed run should have 0 stars');
+    goScene('MAP');
+  }
+  out.checks.failLock = store.scores.every((s) => s === null);
+  if (!out.checks.failLock) out.errors.push('failed shifts should not unlock next shift');
+  // action fuzz
+  const af = actionFuzz();
+  out.checks.actions = af.length === 0;
+  if (af.length) out.errors.push(...af);
+  // full auto shift + final
+  store.scores = new Array(3).fill(null);
+  for (let i = 0; i < 3; i++) {
+    result = null; shift = null;
+    const ok = autoCompleteShift(i);
+    out.levels.push({ level: 'S' + (i + 1), mode: 'auto', scene, score: result ? result.score : null, ok });
+    if (!ok) out.errors.push('S' + (i + 1) + ' auto failed scene=' + scene);
+    if (scene === 'RESULT') resultNext();
+  }
+  out.checks.chain = scene === 'FINAL' && allDone();
+  try { draw(); } catch (e) { out.draws.push('FINAL: ' + e.message); }
+  // navigation
+  out.checks.nav = navTest();
+  // storage
+  out.checks.storage = storageTest();
+  // static scene draws
+  ['TITLE', 'MAP'].forEach((s) => { goScene(s); try { draw(); } catch (e) { out.draws.push(s + ': ' + e.message); } });
+  startBriefing(0); try { draw(); } catch (e) { out.draws.push('BRIEF: ' + e.message); }
+  result = { idx: 0, def: SHIFTS[0], score: 90, stars: 3, prevBest: 80, record: true, served: 2, goal: 2, avgQ: 88, expired: 0, timeLeft: 40, complete: true, verdict: '完美出貨！廠長都驚呆了！', shown: 90, t: 2, sfxStar: 2, confetti: false };
+  goScene('RESULT'); try { draw(); } catch (e) { out.draws.push('RESULT: ' + e.message); }
+  store.scores = [82, 84, 86]; store.best = 70;
+  shift = { def: SHIFTS[0], phase: 'play', paused: false, time: 120, timeMax: 150, served: 1, expired: 0, deliveries: [], order: { name: 'AI 晶片', patience: 40, max: 80 }, player: { x: 480, y: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' }, wafer: { step: 5, q: [80, 82, 84, 86, 88] }, action: null, pending: null, target: null, msg: '', msgT: 0, idx: 0 };
+  goScene('PLAY'); try { draw(); } catch (e) { out.draws.push('KITCHEN: ' + e.message); }
+  shift.paused = true; try { draw(); } catch (e) { out.draws.push('PAUSE: ' + e.message); } shift.paused = false;
+  shift.phase = 'done'; shift.success = true; shift.endT = 1; try { draw(); } catch (e) { out.draws.push('DONE: ' + e.message); } shift.phase = 'play';
+  shift = null;
+  store.scores = new Array(3).fill(null); store.best = 0;
+  // checks
+  out.checks.stars = starsOf(85) === 3 && starsOf(84) === 2 && starsOf(60) === 2 && starsOf(59) === 1 && starsOf(30) === 1 && starsOf(29) === 0;
+  out.checks.clamp = [clamp(-5, 0, 100), clamp(150, 0, 100)].join(',') === '0,100';
+  out.checks.shiftCount = SHIFTS.length === 3 && STATIONS.length === 12 && new Set(STATIONS.map((s) => s.name)).size === 12;
+  out.checks.draws = out.draws.length === 0;
+  out.checks.levels = out.levels.every((r) => r.ok);
+  out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
+  out.pass = out.errors.length === 0 && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave;
-  result = null; finalData = null; play = null;
+  result = null; finalData = null; shift = null;
   goScene('TITLE');
-  out.pass = out.errors.length === 0 && out.checks.allLevels && out.checks.draws && out.checks.nav === true && out.checks.chain === true && (out.checks.storage === true || out.checks.storage === 'skip');
   return out;
 }
 
@@ -3276,32 +2778,45 @@ function applyDemo() {
   const qs = new URLSearchParams(location.search);
   const d = qs.get('demo');
   if (!d) return false;
-  const lv = clamp((parseInt(qs.get('level') || '1', 10) || 1) - 1, 0, 11);
+  const lv = clamp((parseInt(qs.get('shift') || '1', 10) || 1) - 1, 0, 2);
+  const tt = clamp(parseFloat(qs.get('t') || '0') || 0, 0, 60);
   if (d === 'title') { goScene('TITLE'); return true; }
   if (d === 'map') {
-    for (let i = 0; i < lv; i++) store.scores[i] = 74 + ((i * 9) % 24);
+    for (let i = 0; i < lv; i++) store.scores[i] = 74 + i * 7;
     goScene('MAP'); return true;
   }
   if (d === 'briefing') { store.scores[lv] = 78; startBriefing(lv); return true; }
   if (d === 'play') {
-    store.scores[lv] = 79;
-    startLevel(lv, true);
-    if (qs.get('walk') === '1') { play.phase = 'walk'; play.prepT = 2.4; }
-    else enterStation();
-    const tt = clamp(parseFloat(qs.get('t') || '0') || 0, 0, 20);
-    if (tt > 0) { const n = Math.round(tt / 0.05); for (let k = 0; k < n; k++) update(0.05); }
+    startShift(lv, true);
+    if (qs.get('give') === '1') {
+      const stp = clamp((parseInt(qs.get('step') || '4', 10) || 4) - 1, 0, 11);
+      shift.wafer = { step: stp, q: new Array(stp).fill(85) };
+      shift.player.x = STATIONS[stp].x;
+      shift.player.y = STATIONS[stp].approachY;
+    }
+    const n = Math.round(tt / 0.05);
+    for (let k = 0; k < n; k++) update(0.05);
+    return true;
+  }
+  if (d === 'action') {
+    const step = clamp((parseInt(qs.get('step') || '1', 10) || 1) - 1, 0, 11);
+    startShift(lv, true);
+    shift.wafer = { step, q: new Array(step).fill(82) };
+    shift.player.x = STATIONS[step].x;
+    shift.player.y = STATIONS[step].approachY;
+    startStationAction(step);
+    const n = Math.round(tt / 0.05);
+    for (let k = 0; k < n; k++) update(0.05);
     return true;
   }
   if (d === 'result') {
     store.scores[lv] = 81;
-    startBriefing(lv); goScene('RESULT');
-    result = { idx: lv, raw: 86, bonus: 4, score: 90, prevBest: 81, newRecord: true, stars: 3, shown: 90, t: 2, sfxStar: 2, verdict: verdictOf(90), confetti: false };
-    return true;
+    result = { idx: lv, def: SHIFTS[lv], score: 90, stars: 3, prevBest: 81, record: true, served: SHIFTS[lv].goal, goal: SHIFTS[lv].goal, avgQ: 87, expired: 0, timeLeft: 45, complete: true, verdict: '完美出貨！廠長都驚呆了！', shown: 90, t: 2, sfxStar: 2, confetti: false };
+    goScene('RESULT'); return true;
   }
   if (d === 'final') {
-    store.scores = store.scores.map((_, i) => 68 + ((i * 7) % 29));
-    openFinal();
-    return true;
+    store.scores = [78, 85, 92];
+    openFinal(); return true;
   }
   return false;
 }
