@@ -59,7 +59,7 @@ Turn sand into chips you can ship. 12 stations, real-time hauling and processing
 
 - 自我測試：開 `index.html?selftest=1`，標題會變成 `WFTEST-PASS` 或 `WFTEST-FAIL`，詳細結果在頁面的 `#wf-test-result`。
   Self-test: open `index.html?selftest=1`. The title becomes `WFTEST-PASS` or `WFTEST-FAIL`; details are in `#wf-test-result`.
-- 除錯快速入口：`?demo=title|map|briefing|play|result|final|action&step=N`。
-  Debug entry points: `?demo=title|map|briefing|play|result|final|action&step=N`.
-- 瀏覽器 console 可用 `__wf.state()`、`__wf.tick(dt, n)`、`__wf.jump(shift)`。
-  In the browser console: `__wf.state()`, `__wf.tick(dt, n)`, `__wf.jump(shift)`.
+- 除錯快速入口：`?demo=title|map|briefing|play|result|final|action&step=N|card&step=N`。
+  Debug entry points: `?demo=title|map|briefing|play|result|final|action&step=N|card&step=N`.
+- 瀏覽器 console 可用 `__wf.state()`、`__wf.tick(dt, n)`、`__wf.jump(shift)`、`__wf.simulateBatch(shift, skill, n)`（難度模擬）。
+  In the browser console: `__wf.state()`, `__wf.tick(dt, n)`, `__wf.jump(shift)`, `__wf.simulateBatch(shift, skill, n)` (balance simulation).
