@@ -161,25 +161,33 @@ function toggleMute() {
 }
 
 /* ---------------- Save ---------------- */
-const SAVE_KEY = 'waferfab_v1';
+const SAVE_KEY = 'waferfab_v2';
+const LEGACY_SAVE_KEY = 'waferfab_v1';
 const store = { scores: new Array(3).fill(null), best: 0 };
 let saveEnabled = true;
 
 function loadStore() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    let raw = localStorage.getItem(SAVE_KEY);
+    let migrate = false;
+    if (!raw) {
+      // 沒有 v2 時才讀舊版 v1：3 班格式才搬過來，舊的 12 關格式直接忽略。
+      // 不刪除 v1，舊版本仍可讀回自己的進度。
+      raw = localStorage.getItem(LEGACY_SAVE_KEY);
+      migrate = !!raw;
+    }
     if (!raw) return;
     const d = JSON.parse(raw);
     if (!d || typeof d !== 'object') return;
-    if (Array.isArray(d.scores) && d.scores.length === 3) {
-      for (let i = 0; i < 3; i++) {
-        const v = d.scores[i];
-        if (v === null || v === undefined) store.scores[i] = null;
-        else if (typeof v === 'number' && isFinite(v)) store.scores[i] = clamp(v, 0, 100);
-        else store.scores[i] = null;
-      }
+    if (!Array.isArray(d.scores) || d.scores.length !== 3) return;
+    for (let i = 0; i < 3; i++) {
+      const v = d.scores[i];
+      if (v === null || v === undefined) store.scores[i] = null;
+      else if (typeof v === 'number' && isFinite(v)) store.scores[i] = clamp(v, 0, 100);
+      else store.scores[i] = null;
     }
     if (typeof d.best === 'number' && isFinite(d.best)) store.best = clamp(d.best, 0, 100);
+    if (migrate) saveStore();
   } catch (e) {
     store.scores = new Array(3).fill(null);
     store.best = 0;
@@ -3005,19 +3013,35 @@ function navTest() {
   return a && b && c;
 }
 function storageTest() {
-  let raw = null;
+  const keys = [SAVE_KEY, LEGACY_SAVE_KEY];
+  const raw = keys.map((k) => localStorage.getItem(k));
   try {
-    raw = localStorage.getItem(SAVE_KEY);
     saveEnabled = true;
+    // v2 基本存讀
+    localStorage.removeItem(SAVE_KEY);
     store.scores = [11, 66, 99]; store.best = 58;
     saveStore();
     const parsed = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
     store.scores = new Array(3).fill(null); store.best = 0;
     loadStore();
     const ok = Array.isArray(parsed.scores) && parsed.scores.length === 3 && parsed.scores[0] === 11 && store.scores[2] === 99 && Math.abs(store.best - 58) < 0.001;
-    if (raw === null) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, raw);
-    return ok;
+    // 只有 v1（3 班格式）→ 搬到 v2，v1 保留
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.setItem(LEGACY_SAVE_KEY, JSON.stringify({ scores: [10, 20, 30], best: 40 }));
+    store.scores = new Array(3).fill(null); store.best = 0;
+    loadStore();
+    const migrated = store.scores[0] === 10 && store.scores[2] === 30 && Math.abs(store.best - 40) < 0.001 && !!localStorage.getItem(SAVE_KEY) && !!localStorage.getItem(LEGACY_SAVE_KEY);
+    // v1 是舊版 12 關格式 → 忽略，也不要建立 v2
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.setItem(LEGACY_SAVE_KEY, JSON.stringify({ scores: new Array(12).fill(50), best: 70 }));
+    store.scores = new Array(3).fill(null); store.best = 0;
+    loadStore();
+    const ignored = store.scores.every((s) => s === null) && store.best === 0 && localStorage.getItem(SAVE_KEY) === null;
+    return ok && migrated && ignored;
   } catch (e) { return 'skip'; }
+  finally {
+    keys.forEach((k, i) => { if (raw[i] === null) localStorage.removeItem(k); else localStorage.setItem(k, raw[i]); });
+  }
 }
 function runSelfTest() {
   const snapSpeed = gameSpeed; gameSpeed = 1;
