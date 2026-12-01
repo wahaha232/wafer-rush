@@ -229,13 +229,11 @@ function dismissCard() {
   if (shift && shift.card != null) { shift.card = null; Sfx.click(); }
 }
 function nearbyUnseenStation() {
-  if (!shift || shift.phase !== 'play') return -1;
-  const p = shift.player;
-  for (let i = 0; i < STATIONS.length; i++) {
-    if (seenStations.has(i)) continue;
-    if (dist(p.x, p.y, STATIONS[i].x, STATIONS[i].y) < 92) return i;
-  }
-  return -1;
+  // 只對「手上晶圓真正要去的下一站」彈卡：避免出生點剛好靠近別站就誤觸。
+  if (!shift || shift.phase !== 'play' || !shift.wafer) return -1;
+  const i = shift.wafer.step;
+  if (i < 0 || i >= STATIONS.length || seenStations.has(i)) return -1;
+  return dist(shift.player.x, shift.player.y, STATIONS[i].x, STATIONS[i].y) < 92 ? i : -1;
 }
 
 /* ---------------- 遊戲速度 / Game speed ----------------
@@ -1941,7 +1939,7 @@ function drawPauseOverlay() {
   button('pmap', 368, 262, 224, 40, L('◀ 回到班表', '◀ Back to Shifts'), () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
   button('preseen', 368, 312, 224, 40, L('重看知識卡', 'Replay station cards'), () => {
     Sfx.click(); resetSeen();
-    say(L('已重設知識卡：下次走到工站會再顯示一次', 'Station cards reset: they will show again when you visit a station.'), '#d4ffc4');
+    say(L('已重設知識卡：下次做到那一步時會再顯示一次', 'Station cards reset: they will show again when you reach that step.'), '#d4ffc4');
   }, { color: 'white', size: 15, radius: 12 });
   muteButton(368, 368);
   text(L('音效開關', 'Sound'), 414, 388, 12, '#5b7186', 'left', '700');
@@ -3122,6 +3120,10 @@ function cardTest() {
     resetSeen();
     startShift(0, false);
     for (let k = 0; k < 60 && shift && shift.phase === 'prep'; k++) updateShift(0.05);
+    // 出生點附近有工站，但空手時不應該彈卡。
+    updateShift(0.05);
+    if (shift.card != null) errs.push('card opened at spawn without a wafer');
+    shift.wafer = { step: 0, q: [] };
     shift.player.x = STATIONS[0].x; shift.player.y = STATIONS[0].approachY;
     updateShift(0.05);
     if (shift.card == null) errs.push('card did not open');
