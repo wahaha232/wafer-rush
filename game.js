@@ -1916,9 +1916,11 @@ function A_coating() {
 
 /* 7. 曝光：拖曳對準 */
 function A_exposure() {
-  const o = { title: '拖曳光罩對準', tip: '把紫色十字對到白色十字，誤差越小越好', limit: 3.0, done: false, t: 0 };
+  const o = { title: '拖曳光罩對準', tip: '把紫框上的白色十字（光罩）對到深藍十字（晶圓），完成時誤差越小越好', limit: 3.0, done: false, t: 0 };
   const cx = AL + 118, cy = AT + 98;
-  let ox = rand(-30, 30), oy = rand(-25, 25), drag = false, lx = 0, ly = 0, hold = 0, best = 999;
+  let ox = 0, oy = 0, drag = false, lx = 0, ly = 0, hold = 0;
+  // 初始偏移至少 20，避免一開局就自動完成。
+  do { ox = rand(-30, 30); oy = rand(-25, 25); } while (Math.hypot(ox, oy) < 20);
   const errOf = () => Math.hypot(ox, oy);
   o.down = (x, y) => { if (!inArea(x, y)) return; drag = true; lx = x; ly = y; };
   o.move = (x, y) => {
@@ -1943,7 +1945,6 @@ function A_exposure() {
       oy += Math.sin(o.t * 2.3) * 2.5 * dt;
     }
     const err = errOf();
-    best = Math.min(best, err);
     if (err < 7) { hold += dt; if (hold > 0.45) o.done = true; } else hold = 0;
   };
   o.draw = () => {
@@ -1971,9 +1972,10 @@ function A_exposure() {
     text('對準誤差', ex + 82, AT + 52, 11, '#5d7187', 'center', '800');
     text(err + ' nm', ex + 82, AT + 86, 27, err < 12 ? '#2f7a45' : err < 26 ? '#b57a12' : '#b5352b', 'center', '900');
     text(err < 7 ? '保持住！' : '拖曳紫框微調', ex + 82, AT + 118, 11, '#5d7187', 'center', '700');
-    text('綠色十字＝晶圓記號　紫色＝光罩', ACX, AT + AH - 7, 10, '#41586f', 'center', '700');
+    text('深藍十字＝晶圓記號　紫框白十字＝光罩', ACX, AT + AH - 7, 10, '#41586f', 'center', '700');
   };
-  o.score = () => clamp(100 - best * 3.5, 0, 100);
+  // 以完成當下的誤差計分，而不是過程中曾達到的最小誤差。
+  o.score = () => clamp(100 - errOf() * 3.5, 0, 100);
   return o;
 }
 
@@ -2023,7 +2025,7 @@ function A_etch() {
 
 /* 9. 植入：打亮格 */
 function A_implant() {
-  const o = { title: '精準打中綠色開窗', tip: '點擊亮起的格子，共 5 次', limit: 2.8, done: false, t: 0 };
+  const o = { title: '精準打中綠色開窗', tip: '點擊亮起的格子，或按 1〜6 選格，共 5 次', limit: 2.8, done: false, t: 0 };
   let lit = randi(0, 5), cellT = 0, hits = 0, misses = 0;
   const cols = 3, rows = 2, cw = 76, ch = 54, gx = AL + 120, gy = AT + 48;
   const center = (i) => ({ x: gx + (i % cols) * cw + cw / 2 - 5, y: gy + Math.floor(i / cols) * ch + ch / 2 - 2 });
@@ -2034,11 +2036,11 @@ function A_implant() {
       const c = center(i);
       if (Math.abs(x - c.x) < cw * 0.44 && Math.abs(y - c.y) < ch * 0.44) {
         if (i === lit) {
-          hits++; addCombo(); Sfx.good();
+          hits++; Sfx.good();
           FX.burst(c.x, c.y, ['#b8f0ff', '#ffe16b', '#ffffff'], 8, 100, 'spark');
           if (hits >= 5) o.done = true; else nextLit();
         } else {
-          misses++; breakCombo(); Sfx.bad();
+          misses++; Sfx.bad();
           FX.text(c.x, c.y, '浪費！', '#ffb0a0', 12);
         }
         return;
@@ -2046,7 +2048,12 @@ function A_implant() {
     }
   };
   o.move = () => {}; o.up = () => {};
-  o.key = (k, d) => { if (d && k === ' ') { const c = center(lit); o.down(c.x, c.y); } };
+  // 鍵盤改為 1〜6 自行選格（不再自動瞄準亮格）。
+  o.key = (k, d) => {
+    if (!d) return;
+    const n = parseInt(k, 10);
+    if (n >= 1 && n <= 6) { const c = center(n - 1); o.down(c.x, c.y); }
+  };
   o.update = (dt) => {
     cellT += dt;
     if (cellT > 0.58) nextLit();
@@ -2105,7 +2112,7 @@ function A_inspect() {
           Sfx.good(); FX.burst(g.x, g.y, ['#8dffa8', '#ffffff'], 8, 100, 'star');
           if (round >= 2) o.done = true; else newRound();
         } else {
-          mistakes++; breakCombo(); Sfx.bad();
+          mistakes++; Sfx.bad();
           FX.text(g.x, g.y, '這是好的！', '#ffb0a0', 11);
         }
         return;
@@ -2203,10 +2210,14 @@ function A_package() {
     ];
     specs.forEach((s, i) => {
       const y = AT + 26 + i * 40;
-      fillRR(AL + 158, y, 238, 33, 9, s.ok ? '#f1fff5' : '#fff1ef', s.ok ? '#7fd096' : '#eaa59c', 1.5);
+      // 作答前一律中性顏色，避免直接洩漏答案；作答後才以紅綠回饋。
+      const bgc = !answered ? '#f4f8fc' : s.ok ? '#f1fff5' : '#fff1ef';
+      const edge = !answered ? '#b9c8d6' : s.ok ? '#7fd096' : '#eaa59c';
+      const valc = !answered ? INK : s.ok ? '#2f7a45' : '#b5352b';
+      fillRR(AL + 158, y, 238, 33, 9, bgc, edge, 1.5);
       text(s.name, AL + 172, y + 12, 10, '#41586f', 'left', '800');
       text(s.spec, AL + 172, y + 24, 8, '#7a8fa2', 'left', '600');
-      text(s.val, AL + 382, y + 16, 15, s.ok ? '#2f7a45' : '#b5352b', 'right', '900');
+      text(s.val, AL + 382, y + 16, 15, valc, 'right', '900');
     });
     if (!answered) {
       button('apass', AL + 162, AT + 156, 108, 32, 'PASS ✓', () => choose(true), { color: 'green', size: 13, radius: 9 });
