@@ -1909,16 +1909,12 @@ function inArea(x, y) { return x >= AL && x <= AL + AW && y >= AT && y <= AT + A
 function opText(s, x, y, size, color, align, weight) { text(s, x, y, size, color || INK, align || 'center', weight || '700'); }
 
 function makeAction(type) {
+  // 只保留手動工作站的小遊戲；自動設備（第 2、5、6、8、9 站）不需要操作面板。
   switch (type) {
     case 'purify': return A_purify();
-    case 'crystal': return A_crystal();
     case 'slice': return A_slice();
     case 'polish': return A_polish();
-    case 'thermal': return A_thermal();
-    case 'coating': return A_coating();
     case 'exposure': return A_exposure();
-    case 'etch': return A_etch();
-    case 'implant': return A_implant();
     case 'inspect': return A_inspect();
     case 'dicing': return A_dicing();
     case 'package': return A_package();
@@ -1990,44 +1986,6 @@ function A_purify() {
     opText(L('清除 ', 'Cleared ') + hits + L('/6　·　失誤 ', '/6  ·  Misses ') + misses, ACX, AT + AH - 14,12, misses ? '#b5352b' : '#2f7a45', 'center', '800');
   };
   o.score = () => clamp(hits / 6 * 100 - misses * 6, 0, 100);
-  return o;
-}
-
-/* 2. 長晶：按住維持指針在安全區 */
-function A_crystal() {
-  const o = { title: L('維持拉速在綠色區', 'Keep pull speed in the green'), tip: L('按住滑鼠／E／空白鍵加速，放開減速', 'Hold mouse / E / Space to speed up, release to slow down'), limit: 2.6, done: false, t: 0 };
-  let speed = 0.5, holding = false, goodT = 0;
-  const half = 0.105;
-  const center = () => 0.5 + Math.sin(o.t * 2.3 + 1) * 0.22 + Math.sin(o.t * 4.6) * 0.03;
-  o.down = () => { holding = true; };
-  o.up = () => { holding = false; };
-  o.move = () => {};
-  o.key = (k, d) => { if (k === ' ' || k === 'e' || k === 'E') holding = d; };
-  o.update = (dt) => {
-    speed = clamp(speed + (holding ? 0.95 : -0.8) * dt, 0, 1);
-    const c = center();
-    if (speed >= c - half && speed <= c + half) goodT += dt;
-  };
-  o.draw = () => {
-    const c = center();
-    const gx = ACX - 44, gy = AT + 44, gw = 88, gh = 100;
-    fillRR(gx, gy, gw, gh, 16, '#e4ecf4', INK, 2);
-    const yOf = (v) => gy + gh - v * gh;
-    fillRR(gx + 14, yOf(clamp(c + half, 0, 1)), 24, Math.max(8, yOf(clamp(c - half, 0, 1)) - yOf(clamp(c + half, 0, 1))), 8, '#79df98', '#2f9e57', 2);
-    const ny = yOf(speed);
-    fillRR(gx + 46, ny - 8, 34, 16, 8, speed >= c - half && speed <= c + half ? '#3ec96b' : '#e85252', INK, 1.5);
-    text(Math.round(speed * 100) + '%', gx + 63, ny,12, '#ffffff', 'center', '900');
-    opText(L('拉速儀表', 'Pull speed'), ACX, AT + 26, 12, '#41586f', 'center', '800');
-    opText(speed >= c - half && speed <= c + half ? L('安全區內！', 'In the zone!') : speed < c ? L('太慢，晶棒變粗', 'Too slow: ingot gets thick') : L('太快，晶棒變細', 'Too fast: ingot gets thin'), ACX, AT + 164, 12, speed >= c - half && speed <= c + half ? '#2f7a45' : '#b5352b', 'center', '800');
-    opText(L('安全區累積 ', 'Time in zone ') + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + 182,12, '#5d7187', 'center', '700');
-    // tiny rod
-    ctx.save(); ctx.translate(AL + 42, AT + 116);
-    ctx.fillStyle = '#d6e2ee'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-15, -58, 30, 116, 8) : ctx.rect(-15, -58, 30, 116); ctx.fill(); ctx.stroke();
-    drawFace(0, -48, 10, 'happy');
-    ctx.restore();
-  };
-  o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
   return o;
 }
 
@@ -2125,86 +2083,6 @@ function A_polish() {
   return o;
 }
 
-/* 5. 氧化：三區溫控 */
-function A_thermal() {
-  const o = { title: L('三區溫度維持', 'Hold 3 zone temperatures'), tip: L('點擊區域或按 1、2、3 加熱 +45°C', 'Click a zone or press 1 / 2 / 3 to heat +45°C'), limit: 3.0, done: false, t: 0 };
-  const zones = [0, 1, 2].map(() => ({ t: rand(990, 1010), decay: rand(18, 26), good: 0, heat: 0 }));
-  const xs = [AL + 48, AL + 171, AL + 294], w = 92, y = AT + 48, h = 104;
-  const inRange = (z) => z.t >= 970 && z.t <= 1030;
-  const heat = (i) => { zones[i].t = Math.min(1120, zones[i].t + 45); zones[i].heat = 1; Sfx.beep(400 + i * 80, 0.05, 'square', 0.06, 560); };
-  o.down = (x, y2) => {
-    for (let i = 0; i < 3; i++) if (x >= xs[i] && x <= xs[i] + w && y2 >= y && y2 <= y + h) { heat(i); return; }
-  };
-  o.move = () => {}; o.up = () => {};
-  o.key = (k, d) => { if (!d) return; if (k === '1') heat(0); else if (k === '2') heat(1); else if (k === '3') heat(2); };
-  o.update = (dt) => {
-    zones.forEach((z) => {
-      z.t -= z.decay * dt; z.t = clamp(z.t, 800, 1120);
-      z.heat = Math.max(0, z.heat - dt * 3);
-      if (inRange(z)) z.good += dt;
-    });
-  };
-  o.draw = () => {
-    zones.forEach((z, i) => {
-      const ok = inRange(z);
-      fillRR(xs[i], y, w, h, 12, ok ? '#fff4c9' : '#e9f2fa', ok ? '#2f9e57' : '#8aa0b2', 2.5);
-      text(L('區 ', 'Zone ') + (i + 1), xs[i] + 13, y + 14,12, '#5d7187', 'left', '800');
-      text(Math.round(z.t) + '°', xs[i] + w / 2, y + 40, 21, ok ? '#2f7a45' : '#b5352b', 'center', '900');
-      const barY = y + 62;
-      fillRR(xs[i] + 12, barY, w - 24, 8, 4, '#d7e1e9');
-      fillRR(xs[i] + 12, barY, (w - 24) * clamp((z.t - 900) / 220, 0, 1), 8, 4, ok ? '#3ec96b' : '#e85252');
-      for (let k = 0; k < 3; k++) drawFlame(xs[i] + 20 + k * 22, y + h - 10, 0.36 + z.heat * 0.2, sceneT * 2 + k + i, z.heat > 0.4);
-      text(L('達標 ', 'On target ') + Math.round(z.good / Math.max(0.01, o.t) * 100) + '%', xs[i] + w / 2, y + h - 22,12, '#5d7187', 'center', '700');
-    });
-    opText(L('目標 970〜1030°C　·　三區都要顧', 'Target 970–1030°C  ·  watch all three zones'), ACX, AT + AH - 6,12, INK, 'center', '800');
-  };
-  o.score = () => {
-    const g = zones.reduce((a, z) => a + z.good / Math.max(0.01, o.t), 0) / 3;
-    return clamp(g * 100, 0, 100);
-  };
-  return o;
-}
-
-/* 6. 塗佈：連點加速 */
-function A_coating() {
-  const o = { title: L('連點提高轉速', 'Tap to raise the spin speed'), tip: L('快速連點（或按空白鍵），讓轉速停在綠色區域', 'Tap fast (or press Space) to keep the spin in the green'), limit: 2.6, done: false, t: 0 };
-  let spin = 1400, goodT = 0, lastClick = 0;
-  const targetMin = 2600, targetMax = 3400;
-  const add = () => { spin = Math.min(4300, spin + 520); lastClick = o.t; Sfx.beep(360 + spin * 0.09, 0.03, 'sine', 0.05, 500 + spin * 0.1); };
-  o.down = () => { if (!o.done) add(); };
-  o.move = () => {}; o.up = () => {};
-  o.key = (k, d) => { if (d && (k === ' ' || k === 'e' || k === 'E')) add(); };
-  o.update = (dt) => {
-    spin = Math.max(0, spin - spin * 0.55 * dt - 35 * dt);
-    if (spin >= targetMin && spin <= targetMax) goodT += dt;
-  };
-  o.draw = () => {
-    const good = spin >= targetMin && spin <= targetMax;
-    const cx = AL + 112, cy = AT + 100, R = 61;
-    drawWafer(cx, cy, R, { dies: false, bg: 'transparent' });
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, 0, TAU); ctx.clip();
-    ctx.globalAlpha = clamp(spin / 3400, 0, 1) * 0.85;
-    ctx.fillStyle = good ? '#9be88a' : '#b8e99a';
-    ctx.beginPath(); ctx.arc(cx, cy, 12 + clamp(spin / 3600, 0, 1) * 55, 0, TAU); ctx.fill();
-    ctx.restore();
-    text(spin < targetMin ? L('太慢', 'Too slow') : spin > targetMax ? L('太快', 'Too fast') : L('剛好！', 'Just right!'), cx, cy, 14, good ? '#2f7a45' : '#b5352b', 'center', '900', '#ffffff', 3);
-    const gx = AL + 230, gy = AT + 32, gw = 146, gh = 120;
-    fillRR(gx, gy, gw, gh, 14, '#eef5fb', INK, 2);
-    text(L('轉速表', 'Spin speed'), gx + gw / 2, gy + 18,12, '#5d7187', 'center', '800');
-    const top = gy + 34, bottom = gy + gh - 18;
-    fillRR(gx + 22, top, 30, bottom - top, 8, '#e1e9f1');
-    const y1 = bottom - targetMax / 4300 * (bottom - top), y2 = bottom - targetMin / 4300 * (bottom - top);
-    fillRR(gx + 22, y1, 30, y2 - y1, 8, '#54d47a', '#2f9e57', 1);
-    const yy = bottom - spin / 4300 * (bottom - top);
-    ctx.fillStyle = good ? '#2f7a45' : '#e85252'; ctx.fillRect(gx + 16, yy - 2, 42, 4);
-    text(L('綠色＝剛好', 'Green = good'), gx + 108, gy + 56,12, '#2f7a45', 'center', '800');
-    text(L('目標', 'Target'), gx + 108, gy + 72,12, '#6a7f93', 'center', '700');
-    text(L('快速連點！', 'Tap fast!'), ACX, AT + AH - 7,12, good ? '#2f7a45' : INK, 'center', '900');
-  };
-  o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
-  return o;
-}
-
 /* 7. 曝光：拖曳對準 */
 function A_exposure() {
   const o = { title: L('拖曳電路模板對準', 'Drag the stencil into place'), tip: L('把模板上的白色十字對到晶圓上的深藍十字，越準越好', 'Line up the white crosses with the dark blue crosses'), limit: 3.0, done: false, t: 0 };
@@ -2267,101 +2145,6 @@ function A_exposure() {
   };
   // 以完成當下的誤差計分，而不是過程中曾達到的最小誤差。
   o.score = () => clamp(100 - errOf() * 3.5, 0, 100);
-  return o;
-}
-
-/* 8. 蝕刻：按住挖、放開停 */
-function A_etch() {
-  const o = { title: L('挖到綠色深度線', 'Dig to the green line'), tip: L('按住滑鼠／空白鍵挖掘，到線就放開！', 'Hold mouse / Space to dig, release at the line!'), limit: 3.0, done: false, t: 0 };
-  let depth = 0, holding = false, target = 118, released = false;
-  const x0 = AL + 58, x1 = AL + AW - 58, surf = AT + 40, maxD = 148;
-  o.down = () => { holding = true; };
-  o.up = () => { if (holding && depth > 0 && !o.done) { released = true; o.done = true; Sfx.click(); } holding = false; };
-  o.move = () => {};
-  o.key = (k, d) => {
-    if (k === ' ' || k === 'e' || k === 'E') {
-      if (d) holding = true;
-      else if (holding && depth > 0 && !o.done) { released = true; o.done = true; }
-      holding = d;
-    }
-  };
-  o.update = (dt) => {
-    if (holding && depth < maxD) depth += 84 * dt;
-    if (depth >= maxD) { depth = maxD; o.done = true; }
-  };
-  o.draw = () => {
-    fillRR(x0, surf, x1 - x0, 34, 4, '#ef8a7a', '#a84438', 2);
-    fillRR(x0, surf + 34, x1 - x0, 44, 4, '#76b8ea', '#2f6f9f', 2);
-    fillRR(x0, surf + 78, x1 - x0, 76, 4, '#b8c2cc', '#6d7d8c', 2);
-    const gx = (x0 + x1) / 2, hw = 34;
-    ctx.save(); ctx.fillStyle = '#243445'; ctx.fillRect(gx - hw, surf, hw * 2, depth);
-    ctx.strokeStyle = '#ffe16b'; ctx.lineWidth = 2;
-    for (let i = 0; i < 5; i++) { const xx = gx - hw + i * hw * 2 / 4; ctx.beginPath(); ctx.moveTo(xx, surf + depth); ctx.lineTo(xx + 6, surf + depth - 7); ctx.stroke(); }
-    ctx.restore();
-    ctx.save(); ctx.setLineDash([7, 5]); ctx.strokeStyle = '#2f9e57'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(x0, surf + target); ctx.lineTo(x1, surf + target); ctx.stroke(); ctx.restore();
-    text(L('目標深度', 'Target depth'), x1 - 4, surf + target - 10,12, '#2f7a45', 'right', '900');
-    if (!holding) text(L('按住開始挖', 'Hold to dig'), gx, surf + 104,12, '#41586f', 'center', '800');
-    else text(L('挖！到線放開', 'Digging! Release at the line'), gx, surf + 104,12, '#b5352b', 'center', '900');
-    text(released ? L('已停下', 'Stopped') : L('綠色虛線＝目標', 'Green dashed line = target'), ACX, AT + AH - 6,12, '#41586f', 'center', '700');
-  };
-  o.score = () => {
-    const err = Math.abs(depth - target);
-    if (depth > target + 18) return 0;
-    return clamp(100 - err * 2.2, 0, 100);
-  };
-  return o;
-}
-
-/* 9. 植入：打亮格 */
-function A_implant() {
-  const o = { title: L('打中發亮的綠色格子', 'Hit the glowing green cell'), tip: L('點擊亮起的格子，或按 1〜6 選格，共 5 次', 'Click the lit cell, or press 1–6 to pick a cell. 5 hits'), limit: 2.8, done: false, t: 0 };
-  let lit = randi(0, 5), cellT = 0, hits = 0, misses = 0;
-  const cols = 3, rows = 2, cw = 76, ch = 54, gx = AL + 120, gy = AT + 48;
-  const center = (i) => ({ x: gx + (i % cols) * cw + cw / 2 - 5, y: gy + Math.floor(i / cols) * ch + ch / 2 - 2 });
-  const nextLit = () => { lit = (lit + 1 + randi(0, 4)) % 6; cellT = 0; };
-  o.down = (x, y) => {
-    if (o.done) return;
-    for (let i = 0; i < 6; i++) {
-      const c = center(i);
-      if (Math.abs(x - c.x) < cw * 0.44 && Math.abs(y - c.y) < ch * 0.44) {
-        if (i === lit) {
-          hits++; Sfx.good();
-          FX.burst(c.x, c.y, ['#b8f0ff', '#ffe16b', '#ffffff'], 8, 100, 'spark');
-          if (hits >= 5) o.done = true; else nextLit();
-        } else {
-          misses++; Sfx.bad();
-          FX.text(c.x, c.y, L('浪費！', 'Wasted!'), '#ffb0a0', 12);
-        }
-        return;
-      }
-    }
-  };
-  o.move = () => {}; o.up = () => {};
-  // 鍵盤改為 1〜6 自行選格（不再自動瞄準亮格）。
-  o.key = (k, d) => {
-    if (!d) return;
-    const n = parseInt(k, 10);
-    if (n >= 1 && n <= 6) { const c = center(n - 1); o.down(c.x, c.y); }
-  };
-  o.update = (dt) => {
-    cellT += dt;
-    if (cellT > 0.58) nextLit();
-  };
-  o.draw = () => {
-    for (let i = 0; i < 6; i++) {
-      const c = center(i);
-      const on = i === lit;
-      fillRR(c.x - cw / 2 + 5, c.y - ch / 2 + 5, cw - 10, ch - 10, 9, on ? '#c8ffe0' : '#ef8a7a', on ? '#2f9e57' : '#a84438', 2.5);
-      text(on ? L('打這裡', 'Here') : L('保護中', 'Covered'), c.x, c.y - 6,12, on ? '#2f7a45' : '#7a2a20', 'center', '800');
-      if (on) {
-        ctx.save(); ctx.globalAlpha = 0.3 + Math.sin(sceneT * 12) * 0.1;
-        fillRR(c.x - cw / 2 + 2, c.y - ch / 2 + 2, cw - 4, ch - 4, 10, '#7dffb0'); ctx.restore();
-      }
-    }
-    text(L('命中 ', 'Hits ') + hits + L('/5　·　浪費 ', '/5  ·  Wasted ') + misses, ACX, AT + AH - 6,12, misses ? '#b5352b' : '#2f7a45', 'center', '800');
-  };
-  o.score = () => clamp(hits / 5 * 100 - misses * 12, 0, 100);
   return o;
 }
 
@@ -3210,7 +2993,7 @@ function runSelfTest() {
   // static scene draws
   ['TITLE', 'MAP'].forEach((s) => { goScene(s); try { draw(); } catch (e) { out.draws.push(s + ': ' + e.message); } });
   startBriefing(0); try { draw(); } catch (e) { out.draws.push('BRIEF: ' + e.message); }
-  result = { idx: 0, def: SHIFTS[0], score: 90, stars: 3, prevBest: 80, record: true, served: 2, goal: 2, avgQ: 88, expired: 0, timeLeft: 40, complete: true, verdict: '完美出貨！廠長都驚呆了！', shown: 90, t: 2, sfxStar: 2, confetti: false };
+  result = { idx: 0, def: SHIFTS[0], score: 90, stars: 3, prevBest: 80, record: true, served: 2, goal: 2, avgQ: 88, expired: 0, timeLeft: 40, complete: true, verdict: L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!'), shown: 90, t: 2, sfxStar: 2, confetti: false };
   goScene('RESULT'); try { draw(); } catch (e) { out.draws.push('RESULT: ' + e.message); }
   result.complete = false; result.stars = 0;
   try { draw(); } catch (e) { out.draws.push('RESULT-INCOMPLETE: ' + e.message); }
@@ -3267,14 +3050,24 @@ function applyDemo() {
     shift.wafer = { step, q: new Array(step).fill(82) };
     shift.player.x = STATIONS[step].x;
     shift.player.y = STATIONS[step].approachY;
-    startStationAction(step);
+    if (STATIONS[step].auto) {
+      // 自動設備沒有操作面板：直接把晶圓放進去，停在「完成・取出」方便截圖。
+      const m = shift.st[step];
+      m.wafer = shift.wafer; shift.wafer = null;
+      m.mode = 'done'; m.t = 0;
+      // 站遠一點，讓「完成・取出」狀態看得到，不被玩家角色擋住。
+      shift.player.x = STATIONS[step].x + 64;
+      shift.player.y = STATIONS[step].approachY + 26;
+    } else {
+      startStationAction(step);
+    }
     const n = Math.round(tt / 0.05);
     for (let k = 0; k < n; k++) update(0.05);
     return true;
   }
   if (d === 'result') {
     store.scores[lv] = 81;
-    result = { idx: lv, def: SHIFTS[lv], score: 90, stars: 3, prevBest: 81, record: true, served: SHIFTS[lv].goal, goal: SHIFTS[lv].goal, avgQ: 87, expired: 0, timeLeft: 45, complete: true, verdict: '完美出貨！廠長都驚呆了！', shown: 90, t: 2, sfxStar: 2, confetti: false };
+    result = { idx: lv, def: SHIFTS[lv], score: 90, stars: 3, prevBest: 81, record: true, served: SHIFTS[lv].goal, goal: SHIFTS[lv].goal, avgQ: 87, expired: 0, timeLeft: 45, complete: true, verdict: L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!'), shown: 90, t: 2, sfxStar: 2, confetti: false };
     goScene('RESULT'); return true;
   }
   if (d === 'final') {
@@ -3304,3 +3097,4 @@ if (/[?&]selftest=1/.test(location.search)) {
 }
 
 })();
+
