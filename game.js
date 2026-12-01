@@ -2013,7 +2013,11 @@ function A_crystal() {
 function A_slice() {
   const o = { title: L('在綠色區切下', 'Cut in the green zone'), tip: L('點擊或按空白鍵，在綠色目標帶切斷', 'Click or press Space inside the green target band'), limit: 2.6, done: false, t: 0 };
   let cutQ = 0, cut = false;
-  const bandC = 0.53, bandW = 0.16;
+  // 每次開始都隨機換目標位置與指針速度，避免背時間點就能滿分。
+  const bandC = rand(0.35, 0.75), bandW = 0.16;
+  const sweep = rand(0.85, 1.15);
+  o.limit = o.limit * sweep;
+  o.params = { bandC, bandW, sweep };
   o.down = () => {
     if (o.done) return;
     const pos = clamp(o.t / o.limit, 0, 1);
@@ -2880,6 +2884,7 @@ window.__wf = {
       player: shift ? { x: Math.round(shift.player.x), y: Math.round(shift.player.y) } : null,
       msg: shift ? shift.msg : null,
       action: shift && shift.action ? shift.action.title : null,
+      actionParams: shift && shift.action && shift.action.params ? shift.action.params : null,
       paused: shift ? !!shift.paused : false,
       resultScore: result ? result.score : null,
       scores: store.scores.slice(), best: store.best, combo, speed: gameSpeed,
@@ -3023,6 +3028,40 @@ function packageFeedbackTest() {
   goScene('MAP'); shift = null;
   return errs;
 }
+function sliceRandomTest() {
+  // 切薄片：每次的綠色目標位置與指針速度都要不一樣，且計分仍看離目標多近。
+  const errs = [], bands = [], limits = [];
+  for (let i = 0; i < 6; i++) {
+    startShift(0, true);
+    testSetWaferReady(2);
+    startStationAction(2);
+    if (!shift.action || !shift.action.params) { errs.push('slice action not started'); break; }
+    bands.push(shift.action.params.bandC);
+    limits.push(shift.action.limit);
+  }
+  if (new Set(bands.map((b) => b.toFixed(3))).size < 3) errs.push('slice band not random: ' + bands.map((b) => b.toFixed(2)).join(','));
+  if (Math.min(...bands) < 0.35 || Math.max(...bands) > 0.75) errs.push('slice band out of 0.35-0.75: ' + bands.map((b) => b.toFixed(2)).join(','));
+  if (new Set(limits.map((l) => l.toFixed(3))).size < 2) errs.push('slice pointer speed not random');
+  startShift(0, true);
+  testSetWaferReady(2);
+  startStationAction(2);
+  if (!shift.action) errs.push('slice action not started (scoring)');
+  else {
+    const a = shift.action;
+    a.t = a.params.bandC * a.limit;
+    a.down();
+    if (a.score() < 95) errs.push('slice perfect timing scored ' + a.score());
+    startShift(0, true);
+    testSetWaferReady(2);
+    startStationAction(2);
+    const b = shift.action;
+    b.t = Math.min(0.99, b.params.bandC + 0.3) * b.limit;
+    b.down();
+    if (!(b.score() < 40)) errs.push('slice off-target timing scored ' + b.score());
+  }
+  goScene('MAP'); shift = null;
+  return errs;
+}
 function navTest() {
   store.scores = new Array(3).fill(null);
   result = null; shift = null;
@@ -3097,6 +3136,10 @@ function runSelfTest() {
   const pf = packageFeedbackTest();
   out.checks.package = pf.length === 0;
   if (pf.length) out.errors.push(...pf.map((e) => 'package: ' + e));
+  // slicing randomness
+  const sr = sliceRandomTest();
+  out.checks.slice = sr.length === 0;
+  if (sr.length) out.errors.push(...sr.map((e) => 'slice: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3120,7 +3163,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package && out.checks.slice;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
