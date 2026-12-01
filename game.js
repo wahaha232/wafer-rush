@@ -706,7 +706,7 @@ const BTN_STYLE = {
 };
 
 const TAP_MIN_CSS = 44;   // 觸控目標至少 44×44 CSS px
-const TAP_MAX_PAD = 18;   // 單邊最多放寬 18 邏輯 px，避免整排按鈕互相蓋住
+const TAP_MAX_PAD = 22;   // 單邊最多放寬 18 邏輯 px，避免整排按鈕互相蓋住
 function tapPadFor(w, h, s) {
   // s = 1 邏輯 px 等於幾個 CSS px；預設用畫布實際縮放（可能留黑邊）。
   const cssPerLogical = s == null ? 1 / Math.max(1e-6, uiScale()) : s;
@@ -733,16 +733,16 @@ function button(id, x, y, w, h, label, fn, opt) {
 }
 function speedButton(x, y, w, h) {
   // 點一下切換下一檔速度：0.5× → 0.75× → 1× → 1.25× → 1.5×
-  return button('speed', x, y, w || 112, h || 40, L('速度 ', 'Speed ') + speedLabel(), () => { Sfx.click(); cycleSpeed(); }, { color: gameSpeed === 1 ? 'white' : 'blue', size: 16, radius: 13 });
+  return button('speed', x, y, w || 112, h || 44, L('速度 ', 'Speed ') + speedLabel(), () => { Sfx.click(); cycleSpeed(); }, { color: gameSpeed === 1 ? 'white' : 'blue', size: 16, radius: 13 });
 }
 function muteButton(x, y) {
-  const b = button('mute', x, y, 46, 40, '', () => toggleMute(), { color: 'white', radius: 13 });
-  drawSpeaker(x + 23, y + 20, !Sfx.muted);
+  const b = button('mute', x, y, 46, 44, '', () => toggleMute(), { color: 'white', radius: 13 });
+  drawSpeaker(x + 23, y + 22, !Sfx.muted);
   return b;
 }
 function langButton(x, y) {
   // 語系切換：顯示「要切換成的語言」。
-  return button('lang', x, y, 62, 40, EN ? '中文' : 'EN', () => { Sfx.click(); setLang(EN ? 'zh' : 'en'); }, { color: 'white', size: 16, radius: 13 });
+  return button('lang', x, y, 62, 44, EN ? '中文' : 'EN', () => { Sfx.click(); setLang(EN ? 'zh' : 'en'); }, { color: 'white', size: 16, radius: 13 });
 }
 function hitButtons(x, y) {
   for (let i = BTNS.length - 1; i >= 0; i--) {
@@ -933,7 +933,7 @@ function drawTitle() {
 function drawMap() {
   const t = sceneT;
   drawBackdrop({ top: '#effbff', bottom: '#c6e9fb' });
-  button('home', 14, 12, 104, 34, L('← 標題', '← Title'), () => { Sfx.click(); goScene('TITLE'); }, { color: 'white', size: 16, radius: 11 });
+  button('home', 14, 12, 104, 44, L('← 標題', '← Title'), () => { Sfx.click(); goScene('TITLE'); }, { color: 'white', size: 16, radius: 11 });
   text(L('班次選擇', 'Choose a Shift'), 480, 38, 30, '#ffffff', 'center', '900', INK, 8);
   text(L('歷史最佳 ', 'Best ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')), 700, 40, 15, '#2d6288', 'left', '800');
   muteButton(902, 10);
@@ -999,7 +999,7 @@ function drawBriefing() {
   const sh = SHIFTS[selectedShift];
   const st = STAGES[sh.stage - 1];
   drawBackdrop({ top: '#f7fdff', bottom: st.bg });
-  button('home', 14, 12, 104, 34, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
+  button('home', 14, 12, 104, 44, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
   muteButton(902, 10);
   speedButton(784, 10);
 
@@ -1044,7 +1044,7 @@ function drawBriefing() {
   text(L('新玩法：標「自動」的設備放入晶圓就會自己跑，跑完要及時取出，放太久會報廢；晶圓可以先放在中間的暫存台。', 'AUTO machines run on their own. Collect in time or the wafer is scrapped. Park wafers on the middle racks.'), 480, 440, 12, '#5a7287', 'center', '700');
   text(L('多工：同時有好幾張訂單，每張指定一種路線（A 標準／B 高效能／C 低功耗／D 車用）。晶圓路線不符不能交單；點上方訂單卡可切換要做哪張。', 'Multitask: several orders at once, each names a route (A/B/C/D). A wafer only fills a matching route. Click an order card to switch.'), 480, 460, 12, '#2f6fb0', 'center', '800');
 
-  button('toMap', 278, 486, 168, 40, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
+  button('toMap', 278, 486, 168, 44, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
   button('go', 494, 482, 226, 46, L('開工！ ▶', 'Start Shift! ▶'), () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
   text(L('按 Enter 也可以開工', 'Or press Enter'), 790, 506,12, '#4e6d86', 'center', '600');
 }
@@ -2015,9 +2015,9 @@ function drawShiftHUD() {
   text(Math.ceil(time) + 's', 844, 33, 24, urgent ? '#d64545' : INK, 'right', '900');
   fillRR(680, 51, 164, 9, 4, '#dfe7f0');
   fillRR(680, 51, 164 * clamp(time / shift.timeMax, 0, 1), 9, 4, urgent ? '#e85252' : st.accent);
-  button('pause', 850, 13, 40, 38, '', () => { togglePause(); }, { color: 'white', radius: 10, disabled: shift.phase !== 'play' });
+  button('pause', 850, 14, 44, 44, '', () => { togglePause(); }, { color: 'white', radius: 10, disabled: shift.phase !== 'play' });
   ctx.save(); ctx.fillStyle = INK;
-  ctx.fillRect(865, 24, 3, 16); ctx.fillRect(872, 24, 3, 16);
+  ctx.fillRect(867, 28, 3, 16); ctx.fillRect(874, 28, 3, 16);
   ctx.restore();
   muteButton(902, 13);
   ctx.restore();
@@ -2078,14 +2078,14 @@ function drawPauseOverlay() {
   text(L('暫停中', 'Paused'), 480, 144, 28, INK, 'center', '900');
   text(L('產線暫時停一下，時間也暫停', 'The line is on hold. The clock is stopped too.'), 480, 176, 13, '#5b7186', 'center', '600');
   button('resume', 368, 208, 224, 44, L('繼續生產 ▶', 'Resume ▶'), () => { Sfx.click(); shift.paused = false; }, { color: 'yellow', size: 18, radius: 13 });
-  button('pmap', 368, 262, 224, 40, L('◀ 回到班表', '◀ Back to Shifts'), () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
-  button('preseen', 368, 312, 224, 40, L('重看知識卡', 'Replay station cards'), () => {
+  button('pmap', 368, 262, 224, 44, L('◀ 回到班表', '◀ Back to Shifts'), () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
+  button('preseen', 368, 312, 224, 44, L('重看知識卡', 'Replay station cards'), () => {
     Sfx.click(); resetSeen();
     say(L('已重設知識卡：下次做到那一步時會再顯示一次', 'Station cards reset: they will show again when you reach that step.'), '#d4ffc4');
   }, { color: 'white', size: 15, radius: 12 });
   muteButton(368, 368);
   text(L('音效開關', 'Sound'), 414, 388, 12, '#5b7186', 'left', '700');
-  speedButton(484, 368, 108, 40);
+  speedButton(484, 368, 108, 44);
   ctx.restore();
 }
 
@@ -2527,8 +2527,8 @@ function A_package() {
       text(s.val, AL + 382, y + 16, 16, valc, 'right', '900');
     });
     if (!answered) {
-      button('apass', AL + 162, AT + 156, 108, 32, 'PASS ✓', () => choose(true), { color: 'green', size: 13, radius: 9 });
-      button('afail', AL + 288, AT + 156, 108, 32, 'FAIL ✗', () => choose(false), { color: 'red', size: 13, radius: 9 });
+      button('apass', AL + 162, AT + 146, 108, 44, 'PASS ✓', () => choose(true), { color: 'green', size: 13, radius: 9 });
+      button('afail', AL + 288, AT + 146, 108, 44, 'FAIL ✗', () => choose(false), { color: 'red', size: 13, radius: 9 });
     } else {
       text(correct ? L('判斷正確！', 'Correct!') : L('判斷錯誤！', 'Wrong!'), ACX, AT + 172, 14, correct ? '#2f7a45' : '#b5352b', 'center', '900');
     }
@@ -2670,13 +2670,13 @@ function drawFinalWafer(cx, cy, r, ratio) {
 function drawFinal() {
   drawBackdrop({ top: '#f5fff7', bottom: '#bfe9c9' });
   text(L('🏆 最終成績', '🏆 Final Results'), 480, 40, 30, '#ffffff', 'center', '900', '#17692c', 8);
-  button('home', 14, 12, 104, 34, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
+  button('home', 14, 12, 104, 44, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
   muteButton(902, 10);
   if (!finalData || !allDone()) {
     card(280, 170, 400, 180, '#fff', INK, 18);
     text(L('尚未完成三個班次', 'Not all three shifts are cleared'), 480, 230, 24, INK, 'center', '900');
     text(L('先回到班表，把早班、中班、夜班都完成吧！', 'Go back and clear the Morning, Day and Night shifts first!'), 480, 272, 16, '#546b82', 'center', '700');
-    button('map', 390, 300, 180, 42, L('◀ 回班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'yellow', size: 17 });
+    button('map', 390, 300, 180, 44, L('◀ 回班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'yellow', size: 17 });
     return;
   }
   const avg = finalData.avg;
@@ -2709,7 +2709,7 @@ function drawFinal() {
   wrapText(verdictOf(avg), 492, 432, 400, 13, 17, '#2b3a55', '700');
   text(L('歷史最佳合格率：', 'Best pass rate: ') + finalData.best.toFixed(1) + '%' + (finalData.newBest ? L('　新紀錄！', '  New record!') : ''), 492, 454,12, '#4f6a53', 'left', '800');
 
-  button('map', 236, 490, 170, 40, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
+  button('map', 236, 490, 170, 44, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
   const label = finalData.confirm ? L('⚠ 再按一次重新挑戰', '⚠ Click again to restart') : L('↻ 重新挑戰三班', '↻ Replay all shifts');
   button('restart', 434, 484, 300, 48, label, () => {
     if (!finalData.confirm) { finalData.confirm = true; Sfx.warn(); return; }
@@ -3410,6 +3410,14 @@ function tapTest() {
   if (!(padSmall.y > 0 && padSmall.y <= TAP_MAX_PAD)) errs.push('small pad y ' + padSmall.y);
   const padBig = tapPadFor(200, 80, 0.6944);
   if (padBig.x !== 0 || padBig.y !== 0) errs.push('big button should not pad ' + padBig.x + ',' + padBig.y);
+  // 實際按鈕尺寸在 812×375 與桌面縮放下，可點範圍都要 ≥44×44 CSS px。
+  const effCss = (w, h, s) => { const p = tapPadFor(w, h, s); return { w: (w + p.x * 2) * s, h: (h + p.y * 2) * s }; };
+  [[104, 44], [46, 44], [40, 44], [62, 44], [108, 44], [178, 44], [244, 48]].forEach((pair) => {
+    [0.6944, 1.3333].forEach((s) => {
+      const e = effCss(pair[0], pair[1], s);
+      if (e.w < 43.9 || e.h < 43.9) errs.push('tap ' + pair[0] + 'x' + pair[1] + '@' + s + ' -> ' + e.w.toFixed(1) + 'x' + e.h.toFixed(1) + ' CSS');
+    });
+  });
   const prev = BTNS.slice();
   BTNS.length = 0;
   let hits = 0;
