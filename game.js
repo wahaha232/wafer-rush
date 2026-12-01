@@ -635,19 +635,19 @@ let combo = 0, maxCombo = 0;
 const SHIFTS = [
   {
     name: L('早班・暖機', 'Morning · Warm-up'), short: L('早班', 'Morning'), stage: 1, icon: '🏜️',
-    goal: 2, time: 153, patience: 82,
+    goal: 2, time: 160, patience: 82,
     desc: L('先熟悉 12 個步驟，把第一批晶片準時送到出貨台。', 'Learn the 12 steps and ship your first chips on time.'),
     focus: L('做出晶圓：洗沙子、拉晶棒、切薄片、磨成鏡面。', 'Make the wafer: wash sand, pull a crystal, slice, polish.')
   },
   {
     name: L('中班・量產', 'Day · Mass Run'), short: L('中班', 'Day'), stage: 2, icon: '⚙️',
-    goal: 3, time: 177, patience: 68,
+    goal: 3, time: 182, patience: 68,
     desc: L('訂單變多、客人耐心變短。保持品質，也保持節奏。', 'More orders, less patience. Keep both quality and pace.'),
     focus: L('在晶圓上做電路：長保護膜、塗感光膠、照光印電路、挖出線路、打入原子、找瑕疵。', 'Build the circuits: grow a film, coat, print with light, carve, add atoms, find flaws.')
   },
   {
     name: L('夜班・趕出貨', 'Night · Rush Order'), short: L('夜班', 'Night'), stage: 3, icon: '📦',
-    goal: 4, time: 213, patience: 56,
+    goal: 4, time: 211, patience: 56,
     desc: L('最後一班，四片晶片都要出貨。手腳要快，品質也要顧。', 'Final shift: ship all four chips. Be fast, but keep quality up.'),
     focus: L('切開・包裝・品檢：切成小晶片，裝進外殼再測試。', 'Cut, pack & check: cut into chips, put them in cases, then test.')
   }
@@ -1014,7 +1014,7 @@ function drawBriefing() {
   drawMiniIcon(STATIONS[sh.stage === 1 ? 1 : sh.stage === 2 ? 6 : 11].icon, 187, 210, 36, Math.sin(sceneT * 1.4) * 0.06);
   text(L('本班目標', 'Shift Goal'), 187, 270, 12, '#60758a', 'center', '700');
   text(L('出貨 ', 'Ship ') + sh.goal + L(' 片晶片', ' chips'), 187, 298, 24, st.deep, 'center', '900');
-  text(L('時間 ', 'Time ') + sh.time + L(' 秒', 's'), 187, 330, 14, '#405a70', 'center', '800');
+  text(L('時間 ', 'Time ') + Math.round(sh.time) + L(' 秒', 's'), 187, 330, 14, '#405a70', 'center', '800');
   text(L('客人耐心 ', 'Patience ') + sh.patience + L(' 秒', 's'), 187, 352, 13, '#405a70', 'center', '700');
   const best = store.scores[selectedShift];
   text(best !== null ? L('最高 ', 'Best ') + fmtScore(best) + L(' 分', ' pts') : L('尚未挑戰', 'Not played yet'), 187, 380, 12, '#6b7f92', 'center', '700');
@@ -2980,7 +2980,7 @@ function simulate(shiftIndex, skill) {
   startShift(si, true);
   const dt = 0.05;
   simState.task = null; simState.actionT = 0; simState.actionDur = 0; simState.actionQ = 0; simState.wait = 0;
-  let guard = 0;
+  let guard = 0, snap = null;
   while (scene === 'PLAY' && guard < 8000) {
     if (shift && shift.phase === 'play') {
       if (shift.action) {
@@ -3016,11 +3016,25 @@ function simulate(shiftIndex, skill) {
       }
     }
     updateShift(dt);
+    if (shift) {
+      // 失敗場次用得到：最後一刻的產線狀態（除錯用，跑完會從結果裡拿掉）。
+      snap = {
+        t: Math.round(shift.time * 10) / 10,
+        held: shift.wafer ? shift.wafer.step : null,
+        heldRoute: shift.wafer ? shift.wafer.route : null,
+        racks: shift.shelves.map((w) => (w ? w.step : null)),
+        machines: shift.st.map((m, i) => (STATIONS[i].auto ? m.mode : null)),
+        orders: shift.orders ? shift.orders.map((o) => o.route) : null,
+        task: simState.task ? simState.task.kind + ':' + simState.task.idx : null,
+        wait: Math.round(simState.wait * 10) / 10
+      };
+    }
     guard++;
   }
   const r = result
     ? { complete: !!result.complete, served: result.served, goal: result.goal, timeLeft: Math.round(result.timeLeft * 10) / 10, score: result.score, expired: result.expired, scrapped: result.scrapped || 0 }
     : { complete: false, served: 0, goal: SHIFTS[si].goal, timeLeft: 0, score: 0, expired: 0, scrapped: 0 };
+  if (!r.complete) r.last = snap;
   shift = null; result = null;
   goScene('MAP');
   return r;
@@ -3042,7 +3056,8 @@ function simulateBatch(shiftIndex, skill, n) {
     runs: count, completed: okRuns.length,
     rate: Math.round(okRuns.length / count * 1000) / 1000,
     avgTimeLeft: Math.round(avgLeft * 10) / 10, avgScore: Math.round(avgScore * 10) / 10,
-    served: runs.map((r) => r.served)
+    served: runs.map((r) => r.served),
+    failed: runs.filter((r) => !r.complete).map((r) => r.last).slice(0, 4)
   };
 }
 window.__wf = {
