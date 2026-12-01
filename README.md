@@ -45,6 +45,8 @@ Turn sand into chips you can ship. 12 stations, real-time hauling and processing
   Stations 2, 5, 6, 8, 9 run on their own once loaded. Come back to collect; leave a wafer too long and it is scrapped.
 - **暫存台 / Racks**：中間三個暫存台可以暫時放晶圓，最多同時有 4 片在產線上。
   Three middle racks let you park wafers. Up to 4 wafers can be on the line at once.
+- **多工與路線 / Multitask & routes**：早班同時 1 張、中班 2 張、夜班 3 張訂單；每張訂單指定一種路線（A 標準／B 高效能／C 低功耗／D 車用）。晶圓在原料砂拿取時就跟著目前聚焦的訂單，路線不符不能交單；點上方訂單卡可以切換要做哪一張。出貨分數拆成完成度、品質、速度三塊。
+  Orders are concurrent: 1 in the morning, 2 in the day, 3 at night. Each names a route (A Standard / B High Perf / C Low Power / D Automotive). A wafer takes the route of the focused order when you grab it, and only a matching route can fill an order; click an order card to switch. Delivery scores split into completion, quality, and speed.
 - **知識卡 / Station cards**：第一次走到某個工站會暫停並顯示一張卡，解釋這站在做什麼、為什麼要做、怎麼玩。看過的紀錄存在瀏覽器；暫停畫面可以選「重看知識卡 / Replay station cards」。
   The first time you reach a station, the game pauses and shows a card explaining what it does, why it matters, and how to play. Seen cards are stored in the browser; use **Replay station cards** on the pause screen to show them again.
 
@@ -59,7 +61,7 @@ Turn sand into chips you can ship. 12 stations, real-time hauling and processing
 
 - 自我測試：開 `index.html?selftest=1`，標題會變成 `WFTEST-PASS` 或 `WFTEST-FAIL`，詳細結果在頁面的 `#wf-test-result`。
   Self-test: open `index.html?selftest=1`. The title becomes `WFTEST-PASS` or `WFTEST-FAIL`; details are in `#wf-test-result`.
-- 除錯快速入口：`?demo=title|map|briefing|play|result|final|action&step=N|card&step=N`。
-  Debug entry points: `?demo=title|map|briefing|play|result|final|action&step=N|card&step=N`.
+- 除錯快速入口：`?demo=title|map|briefing|play|result|final|action&step=N|card&step=N|balance&skill=0.5&n=20`。
+  Debug entry points: `?demo=title|map|briefing|play|result|final|action&step=N|card&step=N|balance&skill=0.5&n=20`.
 - 瀏覽器 console 可用 `__wf.state()`、`__wf.tick(dt, n)`、`__wf.jump(shift)`、`__wf.simulateBatch(shift, skill, n)`（難度模擬）。
   In the browser console: `__wf.state()`, `__wf.tick(dt, n)`, `__wf.jump(shift)`, `__wf.simulateBatch(shift, skill, n)` (balance simulation).
