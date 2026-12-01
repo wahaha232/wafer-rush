@@ -2440,7 +2440,7 @@ function A_dicing() {
 function A_package() {
   const o = { title: L('這顆晶片能出貨嗎？', 'Can this chip ship?'), tip: L('點 PASS／FAIL，或按 →／←', 'Click PASS / FAIL, or press → / ←'), limit: 3.0, done: false, t: 0 };
   let v = rand(3.26, 3.35), le = rand(10, 32), te = rand(44, 70), bad = Math.random() < 0.45;
-  let answered = false, correct = false;
+  let answered = false, correct = false, answeredAt = 0;
   if (bad) {
     const k = randi(0, 2);
     if (k === 0) v = Math.random() < 0.5 ? rand(3.10, 3.18) : rand(3.42, 3.48);
@@ -2451,8 +2451,11 @@ function A_package() {
   const choose = (pass) => {
     if (answered) return;
     answered = true;
+    answeredAt = o.t;
     correct = pass !== isBad;
-    o.done = true;
+    o.tip = L('紅色＝不合格，綠色＝合格', 'Red = out of spec, green = OK');
+    // 作答後紅綠回饋至少停留 0.7 秒；若快到時限，把時限往後挪，避免被判成超時。
+    if (answeredAt + 0.7 > o.limit) o.limit = answeredAt + 0.8;
     if (correct) { Sfx.good(); FX.burst(ACX, AT + 76, ['#8dffa8', '#ffffff'], 12, 130, 'star'); }
     else { Sfx.bad(); FX.text(ACX, AT + 60, L('看錯了！', 'Wrong call!'), '#ffb0a0', 16); }
   };
@@ -2463,7 +2466,7 @@ function A_package() {
     if (k === 'ArrowRight' || k === 'd' || k === 'D') choose(true);
     if (k === 'ArrowLeft' || k === 'a' || k === 'A') choose(false);
   };
-  o.update = () => {};
+  o.update = () => { if (answered && o.t - answeredAt >= 0.7) o.done = true; };
   o.draw = () => {
     const cx = AL + 88, cy = AT + 82;
     drawChipIcon(cx, cy, 38);
@@ -2989,6 +2992,37 @@ function machineTest() {
   goScene('MAP'); shift = null;
   return errs;
 }
+function packageFeedbackTest() {
+  // 封裝品檢：作答後要停留約 0.7 秒看得到紅綠回饋，壓線作答也不能被判超時。
+  const errs = [];
+  startShift(0, true);
+  testSetWaferReady(11);
+  startStationAction(11);
+  if (!shift.action) { goScene('MAP'); shift = null; return ['package action not started']; }
+  shift.action.key('ArrowRight', true);
+  if (shift.action.done) errs.push('package closed immediately after answer');
+  updateShift(0.05);
+  if (!shift.action) errs.push('package closed before feedback delay');
+  if (shift.wafer && shift.wafer.step !== 11) errs.push('wafer advanced before feedback delay');
+  try { draw(); } catch (e) { errs.push('package feedback draw: ' + e.message); }
+  for (let k = 0; k < 20 && shift && shift.action; k++) updateShift(0.05);
+  if (shift && shift.action) errs.push('package did not close after feedback delay');
+  if (shift && (!shift.wafer || shift.wafer.step !== 12)) errs.push('package did not advance wafer');
+  startShift(0, true);
+  testSetWaferReady(11);
+  startStationAction(11);
+  if (!shift.action) errs.push('package action not started (late)');
+  else {
+    shift.action.t = shift.action.limit - 0.02;
+    shift.action.key('ArrowLeft', true);
+    updateShift(0.05);
+    if (!shift.action) errs.push('late answer cut by timeout');
+    for (let k = 0; k < 20 && shift && shift.action; k++) updateShift(0.05);
+    if (shift && shift.action) errs.push('late answer stuck');
+  }
+  goScene('MAP'); shift = null;
+  return errs;
+}
 function navTest() {
   store.scores = new Array(3).fill(null);
   result = null; shift = null;
@@ -3059,6 +3093,10 @@ function runSelfTest() {
   const mt = machineTest();
   out.checks.machines = mt.length === 0;
   if (mt.length) out.errors.push(...mt.map((e) => 'machine: ' + e));
+  // package inspection feedback window
+  const pf = packageFeedbackTest();
+  out.checks.package = pf.length === 0;
+  if (pf.length) out.errors.push(...pf.map((e) => 'package: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3082,7 +3120,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
