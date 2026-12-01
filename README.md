@@ -37,14 +37,14 @@ Turn sand into chips you can ship. 12 stations, real-time hauling and processing
 
 ## 現在有幾班 / What's in the Game
 
-- **三個班次 / Three shifts**：早班出貨 2 片、中班 3 片、夜班 4 片；時間與客人耐心一班比一班緊。
-  Morning ships 2 chips, Day 3, Night 4. Time and customer patience get tighter each shift.
+- **三個班次 / Three shifts**：早班出貨 2 片（160 秒）、中班 3 片（182 秒）、夜班 4 片（211 秒）；時間與客人耐心一班比一班緊。
+  Morning ships 2 chips (160s), Day 3 (182s), Night 4 (211s). Time and customer patience get tighter each shift.
 - **12 個工作站 / 12 stations**：洗沙子、拉晶棒、切薄片、磨成鏡面、長保護膜、塗感光膠、照光印電路、挖出線路、打入原子、找瑕疵、切小晶片、包裝品檢。
   Wash sand, pull crystal, slice, polish, grow film, coat, print with light, carve, add atoms, find flaws, dice, pack & check.
 - **自動設備 / AUTO machines**：第 2、5、6、8、9 站放進去會自己加工；完成後要回來取出，放太久會報廢。
   Stations 2, 5, 6, 8, 9 run on their own once loaded. Come back to collect; leave a wafer too long and it is scrapped.
-- **按鈕觸控容錯 / Tap targets**：選單、結算頁等小按鈕的「可點範圍」會依畫面縮放自動放寬到 44×44 CSS px（視覺尺寸不變，單邊最多放寬 18 邏輯 px），手機上比較好按。
-  Small menu/result buttons get an automatic tap tolerance so the touch target reaches 44×44 CSS px after scaling (visual size unchanged, at most 18 logical px of padding per side).
+- **按鈕觸控容錯 / Tap targets**：按鈕視覺高度至少 44 邏輯 px；可點範圍會依畫面縮放再放寬，橫向手機（≥812×375）與桌面上都達 44×44 CSS px。直向手機會顯示「轉橫向」提示，此時可點範圍約 34 CSS px（固定 960×540 畫布的限制）。
+  Buttons are at least 44 logical px tall, and the tap area expands with the canvas scale so landscape phones (≥812×375) and desktops reach 44×44 CSS px. In portrait the game shows a rotate hint and targets are about 34 CSS px because the canvas keeps a fixed 960×540 aspect.
 - **暫存台 / Racks**：中間三個暫存台可以暫時放晶圓，最多同時有 4 片在產線上。
   Three middle racks let you park wafers. Up to 4 wafers can be on the line at once.
 - **多工與路線 / Multitask & routes**：早班同時 1 張、中班 2 張、夜班 3 張訂單；每張訂單指定一種路線（A 標準／B 高效能／C 低功耗／D 車用）。晶圓在原料砂拿取時就跟著目前聚焦的訂單，路線不符不能交單；點上方訂單卡可以切換要做哪一張。出貨分數拆成完成度、品質、速度三塊。
@@ -63,7 +63,11 @@ Turn sand into chips you can ship. 12 stations, real-time hauling and processing
 
 - 自我測試：開 `index.html?selftest=1`，標題會變成 `WFTEST-PASS` 或 `WFTEST-FAIL`，詳細結果在頁面的 `#wf-test-result`。
   Self-test: open `index.html?selftest=1`. The title becomes `WFTEST-PASS` or `WFTEST-FAIL`; details are in `#wf-test-result`.
-- 除錯快速入口：`?demo=title|map|briefing|play|result|final|action&step=N|card&step=N|balance&skill=0.5&n=20`。
-  Debug entry points: `?demo=title|map|briefing|play|result|final|action&step=N|card&step=N|balance&skill=0.5&n=20`.
+- 除錯快速入口：`?demo=title|map|briefing|play|result|final|action&step=N|card&step=N|balance&skill=0.5&n=120`。
+  Debug entry points: `?demo=title|map|briefing|play|result|final|action&step=N|card&step=N|balance&skill=0.5&n=120`.
+- 平衡模擬：`?demo=balance&skill=0.5&n=120` 會跑三班各 n 場，結果在 `#wf-balance`（JSON）。失敗場次附 `failed`（最後一刻的產線快照），方便查卡住的原因。
+  Balance sim: `?demo=balance&skill=0.5&n=120` runs n games per shift and writes JSON to `#wf-balance`. Incomplete runs include `failed` (a snapshot of the line at the last tick) for debugging.
+- 目前校準（skill 0.5、n=120）：早班 100%、中班 92.5%、夜班 77.5%。夜班對秒數很敏感，改玩法後要重跑。
+  Current calibration (skill 0.5, n=120): Morning 100%, Day 92.5%, Night 77.5%. Night is very sensitive to its time limit, so re-run after gameplay changes.
 - 瀏覽器 console 可用 `__wf.state()`、`__wf.tick(dt, n)`、`__wf.jump(shift)`、`__wf.simulateBatch(shift, skill, n)`（難度模擬）。
   In the browser console: `__wf.state()`, `__wf.tick(dt, n)`, `__wf.jump(shift)`, `__wf.simulateBatch(shift, skill, n)` (balance simulation).
