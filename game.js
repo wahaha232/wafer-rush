@@ -641,7 +641,7 @@ const SHIFTS = [
   },
   {
     name: L('中班・量產', 'Day · Mass Run'), short: L('中班', 'Day'), stage: 2, icon: '⚙️',
-    goal: 3, time: 180, patience: 68,
+    goal: 3, time: 177, patience: 68,
     desc: L('訂單變多、客人耐心變短。保持品質，也保持節奏。', 'More orders, less patience. Keep both quality and pace.'),
     focus: L('在晶圓上做電路：長保護膜、塗感光膠、照光印電路、挖出線路、打入原子、找瑕疵。', 'Build the circuits: grow a film, coat, print with light, carve, add atoms, find flaws.')
   },
@@ -1018,7 +1018,8 @@ function drawBriefing() {
   text(L('原料', 'Sand'), 310, stripY,12, '#5d7187', 'center', '800');
   text(L('出貨', 'Ship'), 344 + 12 * 45, stripY,12, '#5d7187', 'center', '800');
 
-  text(L('新玩法：標「自動」的設備放入晶圓就會自己跑，跑完要及時取出，放太久會報廢；晶圓可以先放在中間的暫存台。', 'AUTO machines run on their own. Collect in time or the wafer is scrapped. Park wafers on the middle racks.'), 480, 444, 12, '#5a7287', 'center', '700');
+  text(L('新玩法：標「自動」的設備放入晶圓就會自己跑，跑完要及時取出，放太久會報廢；晶圓可以先放在中間的暫存台。', 'AUTO machines run on their own. Collect in time or the wafer is scrapped. Park wafers on the middle racks.'), 480, 440, 12, '#5a7287', 'center', '700');
+  text(L('多工：同時有好幾張訂單，每張指定一種路線（A 標準／B 高效能／C 低功耗／D 車用）。晶圓路線不符不能交單；點上方訂單卡可切換要做哪張。', 'Multitask: several orders at once, each names a route (A/B/C/D). A wafer only fills a matching route. Click an order card to switch.'), 480, 460, 12, '#2f6fb0', 'center', '800');
 
   button('toMap', 278, 486, 168, 40, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
   button('go', 494, 482, 226, 46, L('開工！ ▶', 'Start Shift! ▶'), () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
@@ -1031,6 +1032,19 @@ function drawBriefing() {
 const APANEL = { x: 236, y: 124, w: 488, h: 326 };
 const AINNER = { x: 264, y: 188, w: 432, h: 196 };
 const ORDER_NAMES = [L('手機晶片', 'Phone Chip'), L('AI 晶片', 'AI Chip'), L('車用晶片', 'Auto Chip'), L('記憶體', 'Memory'), L('感測晶片', 'Sensor Chip'), L('電源晶片', 'Power Chip')];
+// 第二階段多工：訂單會指定晶圓路線（A 標準／B 高效能／C 低功耗／D 車用），
+// 只有同路線的晶圓才能交那張訂單。路線由訂單提示決定，取原料時跟著目前聚焦的訂單。
+const ROUTES = [
+  { key: 'A', name: L('標準', 'Standard'), color: '#8fd9ff', dark: '#2f6fb0', hint: L('標準製程：12 步照順序做完就好', 'Standard process: just finish all 12 steps in order') },
+  { key: 'B', name: L('高效能', 'High Perf'), color: '#ffe16b', dark: '#8a6a00', hint: L('高效能：切薄片要準，磨片要穩', 'High performance: slice precisely and polish steadily') },
+  { key: 'C', name: L('低功耗', 'Low Power'), color: '#a3f2b9', dark: '#2f7a45', hint: L('低功耗：表面要平，塗膠要勻', 'Low power: keep the surface flat and the coating even') },
+  { key: 'D', name: L('車用', 'Automotive'), color: '#ffb0a0', dark: '#a4442f', hint: L('車用：品檢要挑乾淨，不能有瑕疵', 'Automotive: inspection must come out clean') }
+];
+const ROUTE_MAP = {};
+ROUTES.forEach((r) => { ROUTE_MAP[r.key] = r; });
+const routeOf = (k) => ROUTE_MAP[k] || ROUTES[0];
+const ORDERS_PER_SHIFT = [1, 2, 3];   // 早班 1 張、中班 2 張、夜班 3 張訂單同時存在
+let orderSeq = 0;
 
 function addCombo() {
   combo++;
@@ -1064,7 +1078,7 @@ function startShift(i, testMode) {
     prepT: testMode ? 0 : 2.4,
     time: def.time, timeMax: def.time,
     served: 0, expired: 0, deliveries: [],
-    order: null,
+    order: null, orders: [], focus: 0, routeSlots: [],
     player: { x: 480, y: 340, tx: 480, ty: 340, slide: 0, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
     wafer: null, action: null, pending: null, target: null, touchE: false, touchBtn: null, card: null,
     paused: false, msg: L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), msgT: 3, msgColor: '#ffffff',
@@ -1075,14 +1089,49 @@ function startShift(i, testMode) {
     shelves: SHELVES.map(() => null),
     scrapped: 0
   };
-  shift.order = makeOrder();
+  shift.routeSlots = shuffledRoutes(ORDERS_PER_SHIFT[clamp(curShift, 0, 2)]);
+  shift.orders = shift.routeSlots.map((rk) => makeOrder(rk));
+  shift.focus = 0;
+  syncOrder();
   goScene('PLAY');
 }
-function makeOrder() {
+function makeOrder(routeKey) {
   const max = shift.def.patience;
-  return { name: pick(ORDER_NAMES), patience: max, max, mood: pick(['happy', 'happy', 'wow']) };
+  return { id: ++orderSeq, route: ROUTE_MAP[routeKey] ? routeKey : pick(ROUTES).key, name: pick(ORDER_NAMES), patience: max, max, mood: pick(['happy', 'happy', 'wow']) };
 }
-function orderRatio() { return shift && shift.order ? clamp(shift.order.patience / shift.order.max, 0, 1) : 0; }
+function slotRoute(i) {
+  // 每個訂單欄位的路線在整班固定：出貨後只換客人，產線上的晶圓不會突然變成孤兒。
+  if (shift && shift.routeSlots && shift.routeSlots[i]) return shift.routeSlots[i];
+  return ROUTES[0].key;
+}
+function shuffledRoutes(n) {
+  const keys = ROUTES.map((r) => r.key);
+  for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = keys[i]; keys[i] = keys[j]; keys[j] = t; }
+  return keys.slice(0, clamp(n, 1, keys.length));
+}
+function focusedOrder() {
+  if (!shift || !shift.orders || !shift.orders.length) return null;
+  return shift.orders[shift.focus] || shift.orders[0] || null;
+}
+function syncOrder() {
+  // shift.order 是舊程式碼的相容別名，永遠指向目前聚焦的訂單。
+  if (!shift) return;
+  shift.order = focusedOrder();
+}
+function matchingOrderIndex(route) {
+  if (!shift || !shift.orders) return -1;
+  for (let i = 0; i < shift.orders.length; i++) if (shift.orders[i] && shift.orders[i].route === route) return i;
+  return -1;
+}
+function orderRatio(o) {
+  const ord = o || (shift && shift.order);
+  return ord ? clamp(ord.patience / ord.max, 0, 1) : 0;
+}
+function waferCompletion(w) {
+  const x = w || (shift && shift.wafer);
+  if (!x || !x.q) return 0;
+  return clamp(x.q.filter((q) => q >= 45).length / 12 * 100, 0, 100);
+}
 function waferAvg() {
   if (!shift || !shift.wafer || !shift.wafer.q.length) return 0;
   return shift.wafer.q.reduce((a, b) => a + b, 0) / shift.wafer.q.length;
@@ -1104,14 +1153,21 @@ function endShift(success) {
 function finishShift() {
   if (!shift) return;
   const def = shift.def;
-  const sum = shift.deliveries.reduce((a, d) => a + d.score, 0);
-  const qualityPart = (sum / def.goal) * 0.85;
+  const goal = Math.max(1, def.goal);
+  // 三塊分數：完成度 20%、品質 60%、速度 20%；沒賣滿 goal 就按比例少拿。
+  const sumOf = (k) => shift.deliveries.reduce((a, d) => a + (Number(d[k]) || 0), 0);
+  const completionPart = sumOf('completion') / goal;
+  const qualityPart = sumOf('quality') / goal;
+  const speedPart = sumOf('speed') / goal;
+  const base = completionPart * 0.2 + qualityPart * 0.6 + speedPart * 0.2;
   const complete = shift.served >= def.goal;
   const completeBonus = complete ? 8 : 0;
   const speedBonus = complete ? clamp(shift.time / def.time, 0, 1) * 7 : 0;
   const penalty = shift.expired * 5 + shift.scrapped * 3;
-  const score = clamp(Math.round(qualityPart + completeBonus + speedBonus - penalty), 0, 100);
+  const score = clamp(Math.round(base + completeBonus + speedBonus - penalty), 0, 100);
   const avgQ = shift.deliveries.length ? shift.deliveries.reduce((a, d) => a + d.quality, 0) / shift.deliveries.length : 0;
+  const avgOf = (k) => (shift.deliveries.length ? shift.deliveries.reduce((a, d) => a + (Number(d[k]) || 0), 0) / shift.deliveries.length : 0);
+  const avgCompletion = avgOf('completion'), avgSpeed = avgOf('speed');
   const prev = store.scores[curShift];
   const record = complete && (prev === null || score > prev);
   if (record) store.scores[curShift] = score;
@@ -1127,6 +1183,7 @@ function finishShift() {
   result = {
     idx: curShift, def, score, stars: complete ? starsOf(score) : 0, prevBest: prev, record,
     served: shift.served, goal: def.goal, avgQ, expired: shift.expired,
+    completion: Math.round(avgCompletion), quality: Math.round(avgQ), speedScore: Math.round(avgSpeed),
     timeLeft: shift.time, complete, verdict, scrapped: shift.scrapped,
     shown: 0, t: 0, sfxStar: -1, confetti: false, speed: gameSpeed
   };
@@ -1163,7 +1220,29 @@ function updateShift(dt) {
   else if (shift.time <= 5 && shift.lastWarn > 5) { Sfx.warn(); FX.text(480, 118, L('剩 5 秒！', '5 seconds left!'), '#ff8070', 20); }
   shift.lastWarn = shift.time;
 
-  if (shift.order) {
+  if (shift.orders && shift.orders.length) {
+    // 多張訂單同時倒數，各自到期；一張走了就補一張新路線的單。
+    for (let i = 0; i < shift.orders.length; i++) {
+      const o = shift.orders[i];
+      if (!o) continue;
+      o.patience -= dt;
+      if (o.patience > 0) continue;
+      shift.expired++;
+      const lost = o.name + '・' + routeOf(o.route).name + L(' 路線', ' route');
+      shift.orders[i] = makeOrder(slotRoute(i));
+      if (shift.focus === i) shift.focus = 0;
+      breakCombo();
+      Sfx.bad(); FX.shakeIt(7);
+      FX.text(86, 300, lost + L(' 客人走了！', ' customer left!'), '#ffb0a0', 16);
+      FX.burst(86, 320, ['#ff9a8a', '#ffd0c0'], 14, 150);
+      say(L('客人等太久走掉了！耐心歸零會扣分', 'The customer waited too long and left! Running out of patience costs points'), '#ffc0b0');
+      break;
+    }
+    syncOrder();
+    const fo = focusedOrder();
+    if (fo && fo.patience <= 10 && shift.orderWarn > 10) { Sfx.warn(); shift.orderWarn = fo.patience; }
+    else shift.orderWarn = fo ? fo.patience : 999;
+  } else if (shift.order) {
     shift.order.patience -= dt;
     if (shift.order.patience <= 0) {
       shift.expired++;
@@ -1419,16 +1498,26 @@ function interact(kind, idx) {
   if (kind === 'source') {
     if (held) { say(L('手上已經有晶圓了，可以先放到中間的暫存台', 'Your hands are full. Park the wafer on a middle rack first'), '#ffd0a0'); Sfx.bad(); return; }
     if (activeWaferCount() >= MAX_WAFERS) { say(L('產線上已經有 ', 'Already ') + MAX_WAFERS + L(' 片晶圓，先把它們做完', ' wafers on the line. Finish some first'), '#ffd0a0'); Sfx.bad(); return; }
-    shift.wafer = { step: 0, q: [] };
+    const fo = focusedOrder();
+    shift.wafer = { step: 0, q: [], route: fo ? fo.route : ROUTES[0].key };
     FX.burst(SOURCE.x, SOURCE.y - 20, ['#ffe16b', '#ffeaa0', '#ffffff'], 14, 160);
     FX.text(SOURCE.x + 70, SOURCE.y - 30, L('拿到晶圓！', 'Got a wafer!'), '#fff6b0', 18);
     Sfx.good();
-    say(L('先到 STEP 1 洗沙子，依序完成 12 個步驟', 'Go to STEP 1 Wash Sand, then do all 12 steps in order'), '#ffffff');
+    const r = routeOf(shift.wafer.route);
+    say(L('拿到 ', 'Got a ') + r.name + L(' 路線晶圓：先到 STEP 1 洗沙子', ' route wafer: start with STEP 1 Wash Sand'), '#ffffff');
     return;
   }
   if (kind === 'shipping') {
     if (!held || held.step < 12) { say(L('晶片還沒完成 12 個步驟，不能出貨！', 'The chip has not finished all 12 steps yet. It cannot ship!'), '#ffd0a0'); Sfx.bad(); return; }
-    deliverWafer();
+    const oi = matchingOrderIndex(held.route);
+    if (oi < 0) {
+      const r = routeOf(held.route);
+      say(L('目前沒有 ', 'No open order needs the ') + r.name + L(' 路線的訂單：先放暫存台等單', ' route. Park it on a rack and wait for one'), '#ffd0a0');
+      FX.text(SHIPPING.x + 100, SHIPPING.y - 22, L('路線不符', 'Route mismatch'), '#ffb0a0', 15);
+      Sfx.bad();
+      return;
+    }
+    deliverWafer(oi);
     return;
   }
   if (kind === 'shelf') {
@@ -1498,26 +1587,35 @@ function completeStationAction() {
     stationResultFx(step, q);
   }
 }
-function deliverWafer() {
+function deliverWafer(orderIdx) {
   if (!shift || !shift.wafer || shift.wafer.step < 12) return;
+  const route = shift.wafer.route || ROUTES[0].key;
+  let idx = orderIdx;
+  if (idx == null || !shift.orders[idx] || shift.orders[idx].route !== route) idx = matchingOrderIndex(route);
+  if (idx < 0) return;
+  const order = shift.orders[idx];
+  // 計分拆成三塊：完成度（12 步中有幾步做得好）、品質（平均）、速度（交貨時剩多少耐心）。
   const quality = waferAvg();
-  const patienceRatio = shift.order ? clamp(shift.order.patience / shift.order.max, 0, 1) : 0;
+  const completion = waferCompletion();
+  const speed = orderRatio(order) * 100;
   const comboBonus = Math.min(6, combo * 0.4);
-  const dscore = clamp(quality + patienceRatio * 6 + comboBonus, 0, 100);
-  shift.deliveries.push({ quality, score: dscore });
+  const dscore = clamp(completion * 0.2 + quality * 0.6 + speed * 0.2 + comboBonus, 0, 100);
+  shift.deliveries.push({ route, quality, completion, speed, score: dscore });
   shift.served++;
-  const doneName = shift.order ? shift.order.name : L('晶片', 'Chip');
+  const doneName = order.name;
   shift.wafer = null;
   Sfx.perfect();
   FX.flash('220,255,210');
   FX.burst(SHIPPING.x + 30, SHIPPING.y, ['#8dffa8', '#ffe16b', '#ffffff', '#8fd9ff'], 24, 210, 'star');
   FX.text(SHIPPING.x + 100, SHIPPING.y - 34, L('出貨 +1　', 'Shipped +1  ') + fmtScore(dscore) + L(' 分', ' pts'), '#d4ffc4', 20);
-  FX.text(SHIPPING.x + 100, SHIPPING.y - 8, doneName + L(' 很滿意！', ' customer is happy!'), '#ffffff', 14);
+  FX.text(SHIPPING.x + 100, SHIPPING.y - 8, doneName + L('・', ' · ') + routeOf(route).name + L(' 很滿意！', ' customer is happy!'), '#ffffff', 14);
+  shift.orders[idx] = makeOrder(slotRoute(idx));
+  if (shift.focus === idx) shift.focus = 0;
+  syncOrder();
   if (shift.served >= shift.def.goal) {
     endShift(true);
   } else {
-    shift.order = makeOrder();
-    say(L('出貨成功！繼續處理產線上的其他晶圓', 'Shipped! Keep the other wafers on the line moving'), '#d4ffc4');
+    say(L('出貨成功！還有 ', 'Shipped! ') + shift.orders.length + L(' 張訂單在等，繼續做其他晶圓', ' more orders are waiting. Keep the other wafers moving'), '#d4ffc4');
   }
 }
 function togglePause() {
@@ -1738,7 +1836,12 @@ function drawSourceShipping() {
   fillRR(SOURCE.x - 60, SOURCE.y - 29, 120, 58, 14, '#fff5cf', INK, 2.5);
   drawMiniIcon('sand', SOURCE.x, SOURCE.y - 6, 13);
   text(L('原料砂', 'Raw Sand'), SOURCE.x, SOURCE.y + 16,12, '#7a5b15', 'center', '900');
-  text(L('E 拿晶圓', 'E: grab'), SOURCE.x + 72, SOURCE.y,12, '#6b5a1e', 'left', '800');
+  const fo = focusedOrder();
+  if (fo) {
+    const r = routeOf(fo.route);
+    text(L('路線 ', 'Route ') + fo.route + '・' + r.name, SOURCE.x + 72, SOURCE.y - 12, 12, r.dark, 'left', '900');
+  }
+  text(L('E 拿晶圓', 'E: grab'), SOURCE.x + 72, SOURCE.y + 8, 12, '#6b5a1e', 'left', '800');
   ctx.restore();
   // shipping
   ctx.save();
@@ -1776,6 +1879,9 @@ function drawCarriedWafer() {
     fillRR(wx - 26, wy + 19, 52, 6, 3, '#dfe8f1');
     fillRR(wx - 26, wy + 19, 52 * avg / 100, 6, 3, avg >= 65 ? '#3ec96b' : avg >= 40 ? '#f0b23d' : '#e85252');
   }
+  const r = routeOf(w.route);
+  fillRR(wx - 26, wy + 27, 52, 15, 5, r.color, INK, 1.5);
+  text(w.route + ' ' + r.name, wx, wy + 35, 12, INK, 'center', '900');
   ctx.restore();
 }
 
@@ -1854,16 +1960,29 @@ function drawShiftHUD() {
   wmsg += L('　·　產線 ', '  ·  On line ') + activeWaferCount() + '/' + MAX_WAFERS;
   text(ellipsisText(wmsg, 326, 12), 18, 49, 12, shift.wafer ? st.deep : '#c05a2a', 'left', '800');
 
-  // order
+  // orders：多張訂單同時存在，點擊切換要做的路線
   const ox = 352, ow = 252;
-  text(L('訂單 ', 'Orders ') + shift.served + '/' + def.goal + L('　·　', '  ·  ') + (shift.order ? shift.order.name : L('—', '—')), ox, 20, 12, '#41586f', 'left', '900');
-  fillRR(ox, 35, ow, 10, 5, '#e3ebf3');
-  const or = orderRatio();
-  fillRR(ox, 35, ow * or, 10, 5, or < 0.25 ? '#e85252' : or < 0.5 ? '#f0a23d' : '#3ec96b');
-  text(L('客人耐心 ', 'Patience ') + Math.ceil(shift.order ? shift.order.patience : 0) + 's', ox, 58, 14, or < 0.25 ? '#c84b4b' : '#5d7187', 'left', '700');
+  const os = shift.orders || [];
+  text(L('訂單 ', 'Orders ') + shift.served + '/' + def.goal + (os.length ? L('　·　點擊切換路線', '  ·  click to switch route') : ''), ox, 18, 12, '#41586f', 'left', '900');
+  const gap = 6;
+  const cw = Math.floor((ow - Math.max(0, os.length - 1) * gap) / Math.max(1, os.length));
+  os.forEach((o, i) => {
+    const x = ox + i * (cw + gap), y = 24, ch = 44;
+    const r = routeOf(o.route);
+    const focused = i === shift.focus;
+    const or = orderRatio(o);
+    fillRR(x, y, cw, ch, 9, focused ? '#ffffff' : 'rgba(255,255,255,.7)', focused ? r.color : 'rgba(43,58,85,.2)', focused ? 2.5 : 1.5);
+    fillRR(x + 5, y + 5, 18, 15, 4, r.color, INK, 1);
+    text(o.route, x + 14, y + 13, 12, INK, 'center', '900');
+    text(ellipsisText(o.name, cw - 32, 12), x + 27, y + 13, 12, INK, 'left', '800');
+    fillRR(x + 5, y + 24, cw - 10, 8, 4, '#e3ebf3');
+    fillRR(x + 5, y + 24, (cw - 10) * or, 8, 4, or < 0.25 ? '#e85252' : or < 0.5 ? '#f0a23d' : '#3ec96b');
+    text(Math.ceil(o.patience) + 's', x + cw - 5, y + 39, 12, or < 0.25 ? '#c84b4b' : '#5d7187', 'right', '800');
+    if (focused) text(L('加工中', 'Target'), x + 5, y + 39, 12, r.dark, 'left', '800');
+  });
   if (combo >= 2) {
-    fillRR(568, 12, 70, 22, 8, 'rgba(255,206,64,.95)', '#b78200', 1.5);
-    text('×' + combo, 603, 23, 12, INK, 'center', '900');
+    fillRR(612, 24, 60, 22, 8, 'rgba(255,206,64,.95)', '#b78200', 1.5);
+    text('×' + combo, 642, 35, 12, INK, 'center', '900');
   }
 
   // timer
@@ -2468,6 +2587,7 @@ function drawResult() {
   if (result.scrapped) text(L('報廢 ', 'Scrapped ') + result.scrapped, 400, infoY + 41,12, '#b5352b', 'center', '800');
   if (result.speed && result.speed !== 1) text(L('速度 ', 'Speed ') + speedLabel(result.speed), 480, infoY + 41,12, '#2f6fb0', 'center', '800');
   text(L('歷史最佳：', 'Best: ') + (store.scores[result.idx] == null ? L('—', '—') : fmtScore(store.scores[result.idx]) + L(' 分', ' pts')), 642, infoY + 41,12, '#6b7f92', 'right', '700');
+  if (result.complete) text(L('完成度 ', 'Completion ') + (result.completion || 0) + L('・品質 ', ' / Quality ') + (result.quality || 0) + L('・速度 ', ' / Speed ') + (result.speedScore || 0), 480, infoY + 74, 12, '#41586f', 'center', '800');
   if (result.record && result.t > 1.2) {
     ctx.save(); ctx.translate(640, 180); ctx.rotate(-0.08);
     fillRR(-48, -14, 96, 28, 9, '#ffd84a', INK, 2);
@@ -2611,6 +2731,18 @@ function kitchenE() {
   if (near) interact(near.kind, near.idx);
   else { say(L('先靠近工作站或原料區，再按 E', 'Get close to a station or the Raw Sand, then press E'), '#ffd0a0'); Sfx.bad(); }
 }
+function hudOrderHit(x, y) {
+  // 訂單卡在 HUD 中段（x 352–604、y 24–68），點一下就切換要做哪張單的路線。
+  if (!shift || !shift.orders || !shift.orders.length) return -1;
+  if (x < 352 || x > 604 || y < 22 || y > 70) return -1;
+  const gap = 6, ow = 252;
+  const cw = Math.floor((ow - Math.max(0, shift.orders.length - 1) * gap) / Math.max(1, shift.orders.length));
+  for (let i = 0; i < shift.orders.length; i++) {
+    const left = 352 + i * (cw + gap);
+    if (x >= left && x <= left + cw) return i;
+  }
+  return -1;
+}
 function onDown(x, y) {
   if (hitButtons(x, y)) return;
   if (scene === 'TITLE' || scene === 'BRIEFING' || scene === 'RESULT' || scene === 'FINAL') return;
@@ -2618,6 +2750,15 @@ function onDown(x, y) {
   if (scene === 'PLAY' && shift) {
     if (shift.card != null) return;
     if (shift.paused || shift.phase === 'prep' || shift.phase === 'done') return;
+    const oi = hudOrderHit(x, y);
+    if (oi >= 0) {
+      shift.focus = oi;
+      syncOrder();
+      Sfx.click();
+      const r = routeOf(shift.orders[oi].route);
+      say(L('改做 ', 'Targeting ') + r.name + L(' 路線：拿晶圓時會做這個路線', ' route: new wafers use this route'), '#ffffff');
+      return;
+    }
     if (shift.touchBtn && Math.hypot(x - shift.touchBtn.x, y - shift.touchBtn.y) <= shift.touchBtn.r + 4) {
       shift.touchE = true;
       kitchenE();
@@ -2771,7 +2912,13 @@ function simDecide() {
   const st = shift;
   if (!st || st.phase !== 'play' || st.action || simState.task) return;
   const held = st.wafer;
-  if (held && held.step >= 12) { simState.task = { kind: 'shipping', idx: 0 }; return; }
+  if (held && held.step >= 12) {
+    // 完成品只有路線相符的訂單收；沒有對應訂單就先放暫存台等單。
+    if (matchingOrderIndex(held.route) >= 0) { simState.task = { kind: 'shipping', idx: 0 }; return; }
+    const free = st.shelves.findIndex((w) => !w);
+    if (free >= 0) { simState.task = { kind: 'shelf', idx: free }; return; }
+    return;
+  }
   // 手上有晶圓、但設備已經完成：先暫存手上的，才收得到。避免設備放到燒掉。
   if (held && readyMachine() >= 0) {
     const free = st.shelves.findIndex((w) => !w);
@@ -2781,7 +2928,7 @@ function simDecide() {
     const rm = readyMachine();
     if (rm >= 0) { simState.task = { kind: 'station', idx: rm }; return; }
     let best = -1, bestStep = -1;
-    st.shelves.forEach((w, i) => { if (w && w.step > bestStep) { best = i; bestStep = w.step; } });
+    st.shelves.forEach((w, i) => { if (w && w.step < 12 && w.step > bestStep) { best = i; bestStep = w.step; } });
     if (best >= 0) { simState.task = { kind: 'shelf', idx: best }; return; }
   }
   if (held) {
@@ -2793,7 +2940,16 @@ function simDecide() {
     simState.task = { kind: 'station', idx };
     return;
   }
-  if (activeWaferCount() < MAX_WAFERS) simState.task = { kind: 'source', idx: 0 };
+  if (activeWaferCount() < MAX_WAFERS) {
+    // 取原料前先把焦點切到最急的訂單，新晶圓就會做那個路線。
+    if (st.orders && st.orders.length) {
+      let bi = 0;
+      st.orders.forEach((o, i) => { if (o && st.orders[bi] && o.patience < st.orders[bi].patience) bi = i; });
+      st.focus = bi;
+      syncOrder();
+    }
+    simState.task = { kind: 'source', idx: 0 };
+  }
 }
 function simulate(shiftIndex, skill) {
   const sk = clamp(Number(skill) || 0.5, 0.1, 1);
@@ -2907,7 +3063,10 @@ window.__wf = {
       resultScore: result ? result.score : null,
       scores: store.scores.slice(), best: store.best, combo, speed: gameSpeed,
       machines: shift ? shift.st.map((m, i) => STATIONS[i].auto ? m.mode + (m.wafer ? '' : '-empty') : null) : null,
-      racks: shift ? shift.shelves.map((w) => (w ? w.step : null)) : null, scrapped: shift ? shift.scrapped : null, onLine: shift ? activeWaferCount() : null
+      racks: shift ? shift.shelves.map((w) => (w ? w.step : null)) : null, scrapped: shift ? shift.scrapped : null, onLine: shift ? activeWaferCount() : null,
+      orders: shift && shift.orders ? shift.orders.map((o) => ({ route: o.route, name: o.name, patience: Math.round(o.patience * 10) / 10 })) : null,
+      focus: shift ? shift.focus : null,
+      waferRoute: shift && shift.wafer ? shift.wafer.route : null
     };
   },
   shifts: () => 3,
@@ -2918,7 +3077,8 @@ window.__wf = {
 
 /* ---------------- self test ---------------- */
 function testSetWaferReady(step) {
-  shift.wafer = { step, q: new Array(step).fill(80) };
+  const fo = focusedOrder();
+  shift.wafer = { step, q: new Array(step).fill(80), route: fo ? fo.route : ROUTES[0].key };
   shift.player.x = STATIONS[step] ? STATIONS[step].x : 480;
   shift.player.y = STATIONS[step] ? STATIONS[step].approachY : 300;
 }
@@ -2933,7 +3093,8 @@ function autoCompleteShift(idx) {
   startShift(idx, true);
   const goal = SHIFTS[idx].goal;
   for (let n = 0; n < goal; n++) {
-    shift.wafer = { step: 0, q: [] };
+    const fo = focusedOrder();
+    shift.wafer = { step: 0, q: [], route: fo ? fo.route : ROUTES[0].key };
     for (let i = 0; i < 12; i++) {
       shift.player.x = STATIONS[i].x;
       shift.player.y = STATIONS[i].approachY;
@@ -2963,7 +3124,7 @@ function actionFuzz() {
   startShift(1, true);
   for (let i = 0; i < 12; i++) {
     if (!shift || shift.phase !== 'play') { errors.push('shift ended before action ' + i); break; }
-    shift.wafer = { step: i, q: new Array(i).fill(80) };
+    shift.wafer = { step: i, q: new Array(i).fill(80), route: (focusedOrder() || ROUTES[0]).route };
     shift.player.x = STATIONS[i].x;
     shift.player.y = STATIONS[i].approachY;
     shift.action = null;
@@ -2999,7 +3160,7 @@ function machineTest() {
   // 自動設備：放入 → 完成 → 及時取出得 100；另一台放到報廢；暫存台放下再拿起
   const errs = [];
   startShift(0, true);
-  shift.wafer = { step: 1, q: [80] };
+  shift.wafer = { step: 1, q: [80], route: (focusedOrder() || ROUTES[0]).route };
   interact('station', 1);
   if (shift.wafer || shift.st[1].mode !== 'running') errs.push('load failed');
   for (let k = 0; k < Math.ceil((STATIONS[1].dur + 0.5) / 0.05); k++) updateMachines(0.05);
@@ -3010,7 +3171,7 @@ function machineTest() {
   if (shift.wafer || !shift.shelves[0]) errs.push('park failed');
   interact('shelf', 0);
   if (!shift.wafer || shift.shelves[0]) errs.push('pick up failed');
-  shift.shelves[1] = shift.wafer; shift.wafer = { step: 4, q: [80, 80, 80, 80] };
+  shift.shelves[1] = shift.wafer; shift.wafer = { step: 4, q: [80, 80, 80, 80], route: (focusedOrder() || ROUTES[0]).route };
   interact('station', 4);
   for (let k = 0; k < Math.ceil((STATIONS[4].dur + AUTO_BURN + 0.5) / 0.05); k++) updateMachines(0.05);
   if (shift.st[4].wafer || shift.scrapped !== 1) errs.push('scrap failed');
@@ -3054,7 +3215,7 @@ function cardTest() {
     // 出生點附近有工站，但空手時不應該彈卡。
     updateShift(0.05);
     if (shift.card != null) errs.push('card opened at spawn without a wafer');
-    shift.wafer = { step: 0, q: [] };
+    shift.wafer = { step: 0, q: [], route: (focusedOrder() || ROUTES[0]).route };
     shift.player.x = STATIONS[0].x; shift.player.y = STATIONS[0].approachY;
     updateShift(0.05);
     if (shift.card == null) errs.push('card did not open');
@@ -3163,6 +3324,58 @@ function packageFeedbackTest() {
     for (let k = 0; k < 20 && shift && shift.action; k++) updateShift(0.05);
     if (shift && shift.action) errs.push('late answer stuck');
   }
+  goScene('MAP'); shift = null;
+  return errs;
+}
+function routeTest() {
+  // 批次 3-1：多張訂單、四種路線、只有指定路線能交單、出貨分數要拆成三塊。
+  const errs = [];
+  for (let i = 0; i < 3; i++) {
+    startShift(i, true);
+    const want = ORDERS_PER_SHIFT[i];
+    const os = shift.orders || [];
+    if (os.length !== want) errs.push('S' + (i + 1) + ' order count ' + os.length + ' != ' + want);
+    const keys = os.map((o) => o.route);
+    if (new Set(keys).size !== keys.length) errs.push('S' + (i + 1) + ' duplicate routes ' + keys.join(','));
+    if (keys.some((k) => !ROUTE_MAP[k])) errs.push('S' + (i + 1) + ' unknown route ' + keys.join(','));
+    if (shift.order !== os[0]) errs.push('S' + (i + 1) + ' focus alias mismatch');
+  }
+  // 取原料時，晶圓路線跟著目前聚焦的訂單
+  startShift(2, true);
+  shift.focus = 1; syncOrder();
+  const want = shift.orders[1].route;
+  shift.player.x = SOURCE.approachX; shift.player.y = SOURCE.y;
+  interact('source', 0);
+  if (!shift.wafer) errs.push('source gave no wafer');
+  else if (shift.wafer.route !== want) errs.push('source route ' + shift.wafer.route + ' != ' + want);
+  // 路線相符 → 出貨 +1，該張訂單換成新單
+  if (shift.wafer) {
+    shift.wafer.step = 12;
+    shift.wafer.q = new Array(12).fill(90);
+    const before = shift.orders[1].id;
+    interact('shipping', 0);
+    if (shift.served !== 1) errs.push('matching route did not ship (served=' + shift.served + ')');
+    if (shift.wafer) errs.push('wafer not consumed when shipping');
+    if (!shift.orders[1] || shift.orders[1].id === before) errs.push('filled order was not replaced');
+  }
+  // 路線不符 → 不能出貨
+  shift.wafer = { step: 12, q: new Array(12).fill(90), route: 'NONE' };
+  interact('shipping', 0);
+  if (shift.served !== 1) errs.push('mismatched route still shipped');
+  if (!shift.wafer) errs.push('mismatched wafer was consumed');
+  // 出貨分數拆成完成度／品質／速度
+  const d = shift.deliveries[0];
+  if (!d) errs.push('no delivery record');
+  else {
+    if (!(d.completion > 0 && d.completion <= 100)) errs.push('completion ' + d.completion);
+    if (!(d.quality > 0 && d.quality <= 100)) errs.push('quality ' + d.quality);
+    if (!(d.speed >= 0 && d.speed <= 100)) errs.push('speed ' + d.speed);
+    if (!(d.score >= 0 && d.score <= 100)) errs.push('delivery score ' + d.score);
+    if (!ROUTE_MAP[d.route]) errs.push('delivery route ' + d.route);
+  }
+  // 出貨後聚焦的訂單被換掉時，shift.order 也要同步
+  syncOrder();
+  if (shift.order !== focusedOrder()) errs.push('order alias out of sync');
   goScene('MAP'); shift = null;
   return errs;
 }
@@ -3275,6 +3488,10 @@ function runSelfTest() {
   const pf = packageFeedbackTest();
   out.checks.package = pf.length === 0;
   if (pf.length) out.errors.push(...pf.map((e) => 'package: ' + e));
+  // multi-order routes
+  const rt = routeTest();
+  out.checks.routes = rt.length === 0;
+  if (rt.length) out.errors.push(...rt.map((e) => 'route: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3282,13 +3499,13 @@ function runSelfTest() {
   // static scene draws
   ['TITLE', 'MAP'].forEach((s) => { goScene(s); try { draw(); } catch (e) { out.draws.push(s + ': ' + e.message); } });
   startBriefing(0); try { draw(); } catch (e) { out.draws.push('BRIEF: ' + e.message); }
-  result = { idx: 0, def: SHIFTS[0], score: 90, stars: 3, prevBest: 80, record: true, served: 2, goal: 2, avgQ: 88, expired: 0, timeLeft: 40, complete: true, verdict: L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!'), shown: 90, t: 2, sfxStar: 2, confetti: false };
+  result = { idx: 0, def: SHIFTS[0], score: 90, stars: 3, prevBest: 80, record: true, served: 2, goal: 2, avgQ: 88, expired: 0, completion: 96, quality: 88, speedScore: 74, timeLeft: 40, complete: true, verdict: L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!'), shown: 90, t: 2, sfxStar: 2, confetti: false };
   goScene('RESULT'); try { draw(); } catch (e) { out.draws.push('RESULT: ' + e.message); }
   result.complete = false; result.stars = 0;
   try { draw(); } catch (e) { out.draws.push('RESULT-INCOMPLETE: ' + e.message); }
   result.complete = true; result.stars = 3;
   store.scores = [82, 84, 86]; store.best = 70;
-  shift = { def: SHIFTS[0], phase: 'play', paused: false, time: 120, timeMax: 150, served: 1, expired: 0, deliveries: [], order: { name: 'AI 晶片', patience: 40, max: 80 }, player: { x: 480, y: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' }, wafer: { step: 5, q: [80, 82, 84, 86, 88] }, action: null, pending: null, target: null, msg: '', msgT: 0, idx: 0, st: STATIONS.map((x, i) => ({ wafer: i === 4 ? { step: 4, q: [] } : null, mode: i === 4 ? 'running' : 'idle', t: 2, beep: 0 })), shelves: [{ step: 3, q: [] }, null, null], scrapped: 0 };
+  shift = { def: SHIFTS[0], phase: 'play', paused: false, time: 120, timeMax: 150, served: 1, expired: 0, deliveries: [], order: { name: 'AI 晶片', patience: 40, max: 80, route: 'A' }, orders: [{ name: 'AI 晶片', patience: 40, max: 80, route: 'A' }, { name: '車用晶片', patience: 40, max: 80, route: 'D' }], focus: 0, player: { x: 480, y: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' }, wafer: { step: 5, q: [80, 82, 84, 86, 88], route: 'A' }, action: null, pending: null, target: null, msg: '', msgT: 0, idx: 0, st: STATIONS.map((x, i) => ({ wafer: i === 4 ? { step: 4, q: [], route: 'A' } : null, mode: i === 4 ? 'running' : 'idle', t: 2, beep: 0 })), shelves: [{ step: 3, q: [], route: 'A' }, null, null], scrapped: 0 };
   goScene('PLAY'); try { draw(); } catch (e) { out.draws.push('KITCHEN: ' + e.message); }
   shift.paused = true; try { draw(); } catch (e) { out.draws.push('PAUSE: ' + e.message); } shift.paused = false;
   shift.phase = 'done'; shift.success = true; shift.endT = 1; try { draw(); } catch (e) { out.draws.push('DONE: ' + e.message); } shift.phase = 'play';
@@ -3301,7 +3518,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.touch && out.checks.cards && out.checks.sim && out.checks.fxLayout && out.checks.slice && out.checks.package;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.touch && out.checks.cards && out.checks.sim && out.checks.fxLayout && out.checks.slice && out.checks.package && out.checks.routes;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
@@ -3325,7 +3542,7 @@ function applyDemo() {
     startShift(lv, true);
     if (qs.get('give') === '1') {
       const stp = clamp((parseInt(qs.get('step') || '4', 10) || 4) - 1, 0, 11);
-      shift.wafer = { step: stp, q: new Array(stp).fill(85) };
+      shift.wafer = { step: stp, q: new Array(stp).fill(85), route: (focusedOrder() || ROUTES[0]).route };
       shift.player.x = STATIONS[stp].x;
       shift.player.y = STATIONS[stp].approachY;
     }
@@ -3336,7 +3553,7 @@ function applyDemo() {
   if (d === 'action') {
     const step = clamp((parseInt(qs.get('step') || '1', 10) || 1) - 1, 0, 11);
     startShift(lv, true);
-    shift.wafer = { step, q: new Array(step).fill(82) };
+    shift.wafer = { step, q: new Array(step).fill(82), route: (focusedOrder() || ROUTES[0]).route };
     shift.player.x = STATIONS[step].x;
     shift.player.y = STATIONS[step].approachY;
     if (STATIONS[step].auto) {
@@ -3362,9 +3579,23 @@ function applyDemo() {
     shift.card = step;
     return true;
   }
+  if (d === 'balance') {
+    // ?demo=balance&skill=0.5&n=20：三班平衡表（自動玩家），結果印在 #wf-balance。
+    const sk = clamp(parseFloat(qs.get('skill') || '0.5') || 0.5, 0.1, 1);
+    const n = clamp(parseInt(qs.get('n') || '20', 10) || 20, 1, 200);
+    const rows = [0, 1, 2].map((i) => simulateBatch(i, sk, n));
+    const pre = document.createElement('pre');
+    pre.id = 'wf-balance';
+    pre.style.display = 'none';
+    pre.textContent = 'WFBALANCE ' + JSON.stringify(rows);
+    document.body.appendChild(pre);
+    document.title = 'WFBALANCE';
+    goScene('MAP');
+    return true;
+  }
   if (d === 'result') {
     store.scores[lv] = 81;
-    result = { idx: lv, def: SHIFTS[lv], score: 90, stars: 3, prevBest: 81, record: true, served: SHIFTS[lv].goal, goal: SHIFTS[lv].goal, avgQ: 87, expired: 0, timeLeft: 45, complete: true, verdict: L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!'), shown: 90, t: 2, sfxStar: 2, confetti: false };
+    result = { idx: lv, def: SHIFTS[lv], score: 90, stars: 3, prevBest: 81, record: true, served: SHIFTS[lv].goal, goal: SHIFTS[lv].goal, avgQ: 87, completion: 95, quality: 87, speedScore: 72, expired: 0, timeLeft: 45, complete: true, verdict: L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!'), shown: 90, t: 2, sfxStar: 2, confetti: false };
     goScene('RESULT'); return true;
   }
   if (d === 'final') {
