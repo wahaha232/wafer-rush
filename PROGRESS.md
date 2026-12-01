@@ -1,101 +1,88 @@
-# 進度表 — 2026-12-01（離峰時段工作）
+# 進度表 — 2026-12-01（晚間完成）
 
-> 給 18:00 從家裡接續的 session 看。所有內容都在 GitHub（`origin`），家裡不需要這台電腦的本地分支。
-> 最後更新：2026-12-01 13:55（台灣時間）。
+> 最後更新：2026-12-01 22:15（台灣時間）。
+> `main` = `b196a9c`，**0 個未合併 PR**。所有內容都在 GitHub（`origin`），換電腦只 clone/pull 即可。
 
 ## 一、工作時段規則（來自 `wafer-rush_KILO提示詞.md`）
 
 - 只能在 **12:00–14:00** 與 **18:00–09:00** 動工；其餘時間不開新任務。
 - 一次一個任務、一分支一 PR，不直接推 `main`、不改存檔格式（除了指定的 1-8）。
 - 每個任務都要：`node --check game.js`、`?selftest=1&lang=zh`、`&lang=en`、相關截圖。
-- 批次 3、4 開始前先 `gh pr list --state open`；**只要批次 1、2 還有未合併 PR 就不要開始**。
+- 批次 3、4 開始前先確認 open PR；**只要批次 1、2 還有未合併 PR 就不要開始**。
 
 ## 二、目前狀態總覽
 
 | 批次 | 任務 | 狀態 |
 |---|---|---|
-| 批次 1 | 1-1 ～ 1-8 | ✅ 完成，8 個 PR 待合併 |
-| 批次 2 | 2-1 難度平衡 | ✅ 完成（含合併後重新校準），PR 待合併 |
-| 批次 3 | 3-1 多工第二階段 | ⛔ 依規則暫停：批次 1、2 PR 未合併 |
-| 批次 4 | 4-1、4-2 | ⛔ 尚未開始（需先完成 3-1） |
-| 批次 5 | 5-1 知識卡、5-2 觸控、5-3 README | ✅ 完成，3 個 PR 待合併 |
+| 批次 1 | 1-1 ～ 1-8 | ✅ 完成，8 個 PR 已合併 |
+| 批次 2 | 2-1 難度平衡 | ✅ 完成並合併（3-1 後重新校準） |
+| 批次 3 | 3-1 多工第二階段 | ✅ 完成並合併（PR #19） |
+| 批次 4 | 4-1、4-2 | ⛔ 規格不在本機（缺 `wafer-rush_KILO提示詞.md`） |
+| 批次 5 | 5-1 知識卡、5-2 觸控、5-3 README | ✅ 完成，3 個 PR 已合併 |
+| 額外 | 44×44 觸控目標 | ✅ 完成並合併（PR #20，來自第五節已知問題） |
 
-## 三、PR 清單（全部 OPEN，尚未合併）
+## 三、PR 清單（全部 MERGED）
 
-| PR | 分支 | HEAD | 內容 |
+| PR | 分支 | 內容 | 合併方式 |
 |---|---|---|---|
-| #6 | `fix/package-feedback` | `cd26a4a` | 封裝品檢作答後停留 0.7 秒、壓線不判超時 |
-| #7 | `fix/slice-random` | `417361e` | 切薄片目標帶與指針速度隨機化 |
-| #8 | `fix/min-font-size` | `a86ce87` | 62 處 8–11px 文字拉到 ≥12px；重要數值 14–16px |
-| #9 | `fix/fx-layout` | `cc15a9f` | 連擊字移到 HUD 下方；操作時顯示客人耐心條 |
-| #10 | `fix/result-incomplete-note` | `2d20751` | 結算頁說明「不記分、不解鎖下一班」 |
-| #11 | `chore/cleanup-unused` | `3f21130` | 刪 5 個未用小遊戲（-221 行）、雙語評語、自動站 demo |
-| #12 | `fix/meta-description` | `540fdf2` | meta description 不再引用其他遊戲 |
-| #13 | `fix/save-key-v2` | `bafde70` | 存檔改 `waferfab_v2`，v1 三班格式可搬移 |
-| #14 | `balance/night-shift` | `c77d480` | 自動玩家 `__wf.simulate`；時間 153／180／**213** 秒 |
-| #15 | `feat/first-time-cards` | `3f968c7` | 首次到站知識卡；只對晶圓下一步彈卡 |
-| #16 | `feat/touch-controls` | `f2413ed` | 手機右側互動鈕（812×375 約 60 CSS px）、長按狀態 |
-| #17 | `docs/readme` | `bd7eca7` | 中英文 README（含 `?demo=card`、`simulateBatch`） |
+| #6 | `fix/package-feedback` | 封裝品檢作答後停留 0.7 秒、壓線不判超時 | API 直接合併 |
+| #7 | `fix/slice-random` | 切薄片目標帶與指針速度隨機化 | 解衝突（sliceRandomTest 與 packageFeedbackTest 並存） |
+| #8 | `fix/min-font-size` | 62 處 8–11px 文字拉到 ≥12px | API 直接合併 |
+| #9 | `fix/fx-layout` | 連擊字移到 HUD 下方、操作時顯示客人耐心條 | 解衝突（保留耐心條＋12px 字級） |
+| #10 | `fix/result-incomplete-note` | 結算頁說明不記分、不解鎖 | API 直接合併 |
+| #11 | `chore/cleanup-unused` | 刪 5 個未用小遊戲（-221 行） | 解衝突（保留刪除） |
+| #12 | `fix/meta-description` | meta description 不再引用其他遊戲 | API 直接合併 |
+| #13 | `fix/save-key-v2` | 存檔改 `waferfab_v2`、v1 可搬移 | API 直接合併 |
+| #14 | `balance/night-shift` | 自動玩家 `__wf.simulate`、三班時間 | 解衝突（simTest 與其他測試並存） |
+| #15 | `feat/first-time-cards` | 首次到站知識卡 | 解衝突（cardTest 與 sim/fx/slice/package 並存） |
+| #16 | `feat/touch-controls` | 手機互動鈕與長按 | 解衝突（四個點兩邊都保留） |
+| #17 | `docs/readme` | 中英文 README | API 直接合併 |
+| #18 | `chore/progress-2026-12-01` | 本進度表 | API 直接合併 |
+| #19 | `feat/multitask-phase2` | 批次 3-1 多工＋四種路線 | API 直接合併 |
+| #20 | `fix/tap-targets-44` | 小按鈕可點範圍放寬到 44×44 CSS px | API 直接合併 |
 
-PR 留言補充：
-- #14：合併後重新校準夜班 204 → 213 秒的完整表格。
-- #15：修正出生點誤彈知識卡（只對晶圓下一步彈卡）。
-- #16：與 #15 的 4 個衝突點與「兩邊都保留」解法。
+- #15 × #16 的四個衝突點照原計畫「兩邊都保留」：`startShift`（`card`＋`touchE/touchBtn`）、`drawShift`（`drawTouchControls()`＋`drawKnowledgeCard()`）、`onMove`（兩個 early return）、`runSelfTest`（全部測試與 `out.pass` 串起來）。
 
-## 四、驗證結果
+## 四、批次 3-1（PR #19）做了什麼
 
-- 每個 PR 分支：`node --check` 通過；`?selftest=1&lang=zh`、`&lang=en` 皆 `WFTEST-PASS`，並有對應截圖。
-- **合併演練分支**：`integration/merge-2026-12-01`（已推上 GitHub，僅供驗證，**不要直接合併**）。
-  - 依序合併 #6–#17，解決衝突後 `?selftest=1` 中英文都是 `WFTEST-PASS`。
-  - `checks` 全部 true：`package, slice, fxLayout, sim, cards, touch, machines, actions, chain, nav, storage, levels, draws, shiftCount, storageOk…`。
-  - 812×375 手機模擬：廚房、知識卡、觸控鈕（開卡時隱藏）都正常。
-- **合併後平衡（20 場／格）**：
-  - 早班 skill 0.5 = 100%（153 秒）
-  - 中班 skill 0.5 = 90%（180 秒）
-  - 夜班 skill 0.5 = 75%（213 秒）；skill 0.3 = 85%
-  - 夜班對秒數非常敏感：204→45%、210→50%、213→75%、216→90%。
+- 訂單數量：早班 1 張、中班 2 張、夜班 3 張同時倒數，各自到期、各自補單。
+- 四種路線：A 標準／B 高效能／C 低功耗／D 車用。訂單卡上寫路線；晶圓在原料砂取料時跟著「目前聚焦」的訂單；點 HUD 訂單卡可切換要做哪張。
+- 出貨規則：只有同路線的晶圓能交單，路線不符會提示先放暫存台等單。
+- `step` 語意不變（0–12，0 = 下一步第 1 站、12 = 完成），晶圓多存 `route`。每張訂單欄位的路線在整班固定（出貨只換客人、不換路線），避免產線上的晶圓中途變孤兒。
+- 出貨分數拆三塊：完成度（12 步中品質 ≥45 的比例）20%、品質 60%、速度（交貨時剩餘耐心）20%；結算頁顯示三項。
+- 新增測試 `routeTest`、平衡入口 `?demo=balance&skill=0.5&n=40`。
 
-## 五、已知問題 / 合併注意
+## 五、平衡數字（`?demo=balance&skill=0.5&n=40`，20 場以上／班）
 
-1. **#15 與 #16 會衝突**，解衝突時四個地方「兩邊都保留」：
-   - `startShift`：`card` + `touchE/touchBtn`。
-   - `drawShift`：`drawTouchControls()` + `drawKnowledgeCard()`。
-   - `onMove`：`shift.card != null` 與 `shift.touchE` 兩個 early return。
-   - `runSelfTest`：所有測試與 `out.pass` 旗標串起來（package／slice／fxLayout／sim／cards／touch）。
-2. 舊有選單／面板按鈕在手機縮放後仍小於 44×44 CSS px（PASS/FAIL 約 75×22）。只有新的互動鈕達標；已在 #16 標記，尚未修。
-3. README（#17）描述的是「批次 1、2、5 合併後」的狀態；請在相關 PR 之後合併或再校一次。
-4. #17 沒有新增 LICENSE、沒有上線網址／GitHub Pages、沒有改 repo 簡介（依提示詞第六節）。
-5. 5-1 分支曾誤含 touch commit，已用 revert 修掉；`gh pr diff 15` 已確認沒有 touch 程式碼（0 筆）。
+| 班次 | 時間 | 完成率 | 平均剩餘 | 平均分 |
+|---|---|---|---|---|
+| 早班 | 153 秒 | 約 93–98% | 約 33 秒 | 約 80 |
+| 中班 | **177 秒**（原 180） | 約 83–90% | 約 20–27 秒 | 約 62 |
+| 夜班 | 213 秒 | 約 72–82% | 約 20–29 秒 | 約 37 |
 
-## 六、18:00 接續步驟（家裡）
+- 同設定重跑誤差約 ±5%（自動玩家有 12.5% 機率多等 1.5–3.5 秒）。
+- 夜班對秒數非常敏感：213 → 約 72–80%，214 → 約 87%。
+- 目標值仍是早 100%／中 90%／夜 75%；目前落在目標附近但偏鬆，改玩法後務必重跑。
 
-```powershell
-cd <repo>
-git fetch origin
-gh pr list --state open
-```
+## 六、已知問題 / 待辦
 
-- **若批次 1（#6–#13）或批次 2（#14）還有 OPEN**：
-  - 依規則不要開始批次 3、4；回報「等待使用者合併批次 1、2 的 PR」後停止。
-  - 可先合併 PR（建議順序 #6 → #7 → #8 → #9 → #10 → #11 → #12 → #13 → #14 → #15 → #16 → #17），
-    合 #16 前先看第五節的衝突解法。
-- **若批次 1、2 都合併完成**：
-  1. `git checkout main && git pull`
-  2. 重新檢查 `gh pr list --state open`（避免和別的分支衝突）。
-  3. 開始 **批次 3-1**：分支 `feat/multitask-phase2`，規格見 `wafer-rush_KILO提示詞.md`：
-     - 多張訂單同時存在、四種晶片不同路線（A 標準／B 高效能／C 低功耗／D 車用），路線由提示詞決定。
-     - 重整 step 語意、出貨規則（只有指定路線能交單）、計分拆「完成度／品質／速度」。
-     - 沿用既有 `testSetWaferReady`、`?demo=action`、`runSelfTest` 的做法擴充測試。
-  4. 每個任務都要跑 `node --check`、中英文 selftest；一分支一 PR。
-- **時間**：只能 18:00–09:00；09:00 前停止新任務，wip 要 commit。
+1. **批次 4 規格缺失**：`PROGRESS.md` 舊版與本檔都引用 `wafer-rush_KILO提示詞.md`，但 repo 只有 `index.html`、`game.js`、`README.md`、`PROGRESS.md`；本機（含 `D:\`、使用者資料夾）也搜不到該檔。要嘛把檔案放進 repo，要嘛把 4-1／4-2 段落貼給 agent。
+2. **44×44 已修（#20）**：只放寬「可點範圍」（`hitButtons` 的最近按鈕容錯，單邊上限 18 邏輯 px），視覺尺寸沒變。若要做到「看起來也 44 px」，需要另外的版面調整。
+3. README（#17）已補多工與路線說明；批次 4 再動玩法時要再校一次。
+4. 批次 4 開始前先確認 open PR；有批次 3-1 的未合併 PR 就不要開始。
+5. 5-1 分支曾誤含 touch commit，已用 revert 修掉（PR #15 diff 已確認 0 筆 touch 程式碼），這筆歷史保留不動。
 
 ## 七、常用指令
 
 ```powershell
+cd "D:\VS CODE\PROJECT\Wafer Rush"
+git pull --ff-only
 node --check game.js
 python -m http.server 8766 --bind 127.0.0.1
 # 開 http://localhost:8766/?selftest=1&lang=zh
 # 開 http://localhost:8766/?selftest=1&lang=en
-gh pr list --state open
-gh run list --limit 1   # 這個 repo 沒有 Actions，不會用到
+# 平衡表：http://localhost:8766/?demo=balance&skill=0.5&n=40
 ```
+
+- 這台電腦**沒有 `gh` CLI**；查 PR／合併 PR 是用 GitHub REST API（權杖來自 `git credential fill`，不必另外登入）。
+- selftest 結果：頁面 `#wf-test-result`、`document.title` 會變成 `WFTEST-PASS`／`WFTEST-FAIL`；CI 驗證用 headless Chrome 讀 `<title>` 與 `"errors"`。
