@@ -600,19 +600,19 @@ let combo = 0, maxCombo = 0;
 const SHIFTS = [
   {
     name: L('早班・暖機', 'Morning · Warm-up'), short: L('早班', 'Morning'), stage: 1, icon: '🏜️',
-    goal: 2, time: 150, patience: 82,
+    goal: 2, time: 153, patience: 82,
     desc: L('先熟悉 12 個步驟，把第一批晶片準時送到出貨台。', 'Learn the 12 steps and ship your first chips on time.'),
     focus: L('做出晶圓：洗沙子、拉晶棒、切薄片、磨成鏡面。', 'Make the wafer: wash sand, pull a crystal, slice, polish.')
   },
   {
     name: L('中班・量產', 'Day · Mass Run'), short: L('中班', 'Day'), stage: 2, icon: '⚙️',
-    goal: 3, time: 170, patience: 68,
+    goal: 3, time: 180, patience: 68,
     desc: L('訂單變多、客人耐心變短。保持品質，也保持節奏。', 'More orders, less patience. Keep both quality and pace.'),
     focus: L('在晶圓上做電路：長保護膜、塗感光膠、照光印電路、挖出線路、打入原子、找瑕疵。', 'Build the circuits: grow a film, coat, print with light, carve, add atoms, find flaws.')
   },
   {
     name: L('夜班・趕出貨', 'Night · Rush Order'), short: L('夜班', 'Night'), stage: 3, icon: '📦',
-    goal: 4, time: 190, patience: 56,
+    goal: 4, time: 204, patience: 56,
     desc: L('最後一班，四片晶片都要出貨。手腳要快，品質也要顧。', 'Final shift: ship all four chips. Be fast, but keep quality up.'),
     focus: L('切開・包裝・品檢：切成小晶片，裝進外殼再測試。', 'Cut, pack & check: cut into chips, put them in cases, then test.')
   }
@@ -2659,6 +2659,108 @@ function frame(now) {
 }
 
 /* ---------------- debug ---------------- */
+/* 自動玩家：只透過 interact()／startStationAction() 操作，用 updateShift(0.05) 推進時間。
+   skill 0〜1：越高表示操作越熟練（小遊戲花更少時間、品質更高、較少手忙腳亂）。 */
+const simState = { task: null, actionT: 0, actionDur: 0, actionQ: 0, wait: 0 };
+function simDecide() {
+  const st = shift;
+  if (!st || st.phase !== 'play' || st.action || simState.task) return;
+  const held = st.wafer;
+  if (held && held.step >= 12) { simState.task = { kind: 'shipping', idx: 0 }; return; }
+  // 手上有晶圓、但設備已經完成：先暫存手上的，才收得到。避免設備放到燒掉。
+  if (held && readyMachine() >= 0) {
+    const free = st.shelves.findIndex((w) => !w);
+    if (free >= 0) { simState.task = { kind: 'shelf', idx: free }; return; }
+  }
+  if (!held) {
+    const rm = readyMachine();
+    if (rm >= 0) { simState.task = { kind: 'station', idx: rm }; return; }
+    let best = -1, bestStep = -1;
+    st.shelves.forEach((w, i) => { if (w && w.step > bestStep) { best = i; bestStep = w.step; } });
+    if (best >= 0) { simState.task = { kind: 'shelf', idx: best }; return; }
+  }
+  if (held) {
+    const idx = held.step;
+    if (STATIONS[idx].auto) {
+      if (!st.st[idx].wafer) simState.task = { kind: 'station', idx };
+      return;
+    }
+    simState.task = { kind: 'station', idx };
+    return;
+  }
+  if (activeWaferCount() < MAX_WAFERS) simState.task = { kind: 'source', idx: 0 };
+}
+function simulate(shiftIndex, skill) {
+  const sk = clamp(Number(skill) || 0.5, 0.1, 1);
+  const si = clamp(parseInt(shiftIndex, 10) || 0, 0, 2);
+  startShift(si, true);
+  const dt = 0.05;
+  simState.task = null; simState.actionT = 0; simState.actionDur = 0; simState.actionQ = 0; simState.wait = 0;
+  let guard = 0;
+  while (scene === 'PLAY' && guard < 8000) {
+    if (shift && shift.phase === 'play') {
+      if (shift.action) {
+        simState.actionT += dt;
+        if (simState.actionT >= simState.actionDur) {
+          shift.action.score = () => simState.actionQ;
+          shift.action.done = true;
+          completeStationAction();
+          simState.actionT = 0; simState.actionDur = 0;
+        }
+      } else if (simState.wait > 0) {
+        simState.wait = Math.max(0, simState.wait - dt);
+      } else if (simState.task) {
+        const pt = approachPoint(simState.task.kind, simState.task.idx);
+        const p = shift.player;
+        const d = Math.hypot(pt.x - p.x, pt.y - p.y);
+        if (d <= 8) {
+          const t = simState.task; simState.task = null;
+          interact(t.kind, t.idx);
+          if (shift.action) {
+            simState.actionDur = Math.max(0.3, sk * shift.action.limit);
+            simState.actionQ = clamp(40 + 60 * sk, 0, 100);
+            simState.actionT = 0;
+          }
+        } else {
+          const mv = Math.min(d, 265 * dt);
+          p.x += (pt.x - p.x) / d * mv; p.y += (pt.y - p.y) / d * mv;
+        }
+      } else {
+        simDecide();
+        // 技巧越低越容易手忙腳亂，白白多等一下。
+        if (simState.task && Math.random() < (1 - sk) * 0.25) simState.wait = rand(1.5, 3.5);
+      }
+    }
+    updateShift(dt);
+    guard++;
+  }
+  const r = result
+    ? { complete: !!result.complete, served: result.served, goal: result.goal, timeLeft: Math.round(result.timeLeft * 10) / 10, score: result.score, expired: result.expired, scrapped: result.scrapped || 0 }
+    : { complete: false, served: 0, goal: SHIFTS[si].goal, timeLeft: 0, score: 0, expired: 0, scrapped: 0 };
+  shift = null; result = null;
+  goScene('MAP');
+  return r;
+}
+function simulateBatch(shiftIndex, skill, n) {
+  const prevSave = saveEnabled;
+  const snapScores = store.scores.slice(), snapBest = store.best;
+  saveEnabled = false;
+  const count = clamp(parseInt(n, 10) || 20, 1, 200);
+  const runs = [];
+  for (let i = 0; i < count; i++) runs.push(simulate(shiftIndex, skill));
+  const okRuns = runs.filter((r) => r.complete);
+  const avgLeft = okRuns.length ? okRuns.reduce((a, r) => a + r.timeLeft, 0) / okRuns.length : 0;
+  const avgScore = runs.reduce((a, r) => a + r.score, 0) / runs.length;
+  store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave;
+  goScene('MAP');
+  return {
+    shift: clamp(parseInt(shiftIndex, 10) || 0, 0, 2) + 1, skill: Number(skill),
+    runs: count, completed: okRuns.length,
+    rate: Math.round(okRuns.length / count * 1000) / 1000,
+    avgTimeLeft: Math.round(avgLeft * 10) / 10, avgScore: Math.round(avgScore * 10) / 10,
+    served: runs.map((r) => r.served)
+  };
+}
 window.__wf = {
   jump(n) {
     const i = clamp((parseInt(n, 10) || 1) - 1, 0, 2);
@@ -2704,7 +2806,9 @@ window.__wf = {
     };
   },
   shifts: () => 3,
-  stations: () => STATIONS.length
+  stations: () => STATIONS.length,
+  simulate: (si, skill) => simulate(si, skill),
+  simulateBatch: (si, skill, n) => simulateBatch(si, skill, n)
 };
 
 /* ---------------- self test ---------------- */
@@ -2889,6 +2993,18 @@ function fxLayoutTest() {
   goScene('MAP'); shift = null;
   return errs;
 }
+function simTest() {
+  // 自動玩家 API：跑一場早班，確認會回到班表並回傳統計欄位。
+  const errs = [];
+  const prevScores = store.scores.slice(), prevBest = store.best;
+  const r = simulateBatch(0, 0.5, 1);
+  if (!r || r.runs !== 1 || r.shift !== 1) errs.push('simulateBatch shape');
+  else if (typeof r.rate !== 'number' || typeof r.avgTimeLeft !== 'number' || !Array.isArray(r.served)) errs.push('simulateBatch fields');
+  if (scene !== 'MAP') errs.push('simulateBatch did not return to map');
+  store.scores = prevScores; store.best = prevBest;
+  goScene('MAP');
+  return errs;
+}
 function navTest() {
   store.scores = new Array(3).fill(null);
   result = null; shift = null;
@@ -2986,6 +3102,10 @@ function runSelfTest() {
   const fx = fxLayoutTest();
   out.checks.fxLayout = fx.length === 0;
   if (fx.length) out.errors.push(...fx.map((e) => 'fx: ' + e));
+  // auto player (balance tool)
+  const sm = simTest();
+  out.checks.sim = sm.length === 0;
+  if (sm.length) out.errors.push(...sm.map((e) => 'sim: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3012,7 +3132,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package && out.checks.slice && out.checks.fxLayout;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package && out.checks.slice && out.checks.fxLayout && out.checks.sim;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
