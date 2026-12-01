@@ -629,6 +629,21 @@ STATIONS.forEach((s, i) => {
   if (i < 6) { s.x = 160 + i * 140; s.y = 146; s.row = 'top'; s.approachY = s.y + 76; }
   else { s.x = 860 - (i - 6) * 140; s.y = 420; s.row = 'bottom'; s.approachY = s.y - 76; }
 });
+/* ---- 第一階段多工：自動設備、暫存台、多片晶圓 ----
+   自動設備：放入晶圓後自行加工，完成後要在時限內取出，否則品質下降、最後報廢。 */
+const AUTO_DUR = { 1: 8, 4: 7, 5: 5, 7: 6, 8: 5 };   // 站別索引 → 加工秒數
+const AUTO_PERFECT = 2;   // 完成後 2 秒內取出：品質 100
+const AUTO_GRACE = 8;     // 2〜8 秒：品質從 100 線性降到 60；之後進入警示
+const AUTO_BURN = 13;     // 超過 13 秒：晶圓報廢
+const MAX_WAFERS = 4;     // 產線上同時最多幾片晶圓
+STATIONS.forEach((s, i) => { s.auto = AUTO_DUR[i] != null; s.dur = AUTO_DUR[i] || 0; });
+const SHELVES = [360, 480, 600].map((x) => ({ x, y: 283, w: 56, h: 36 }));
+function autoQ(t) {
+  if (t <= AUTO_PERFECT) return 100;
+  if (t <= AUTO_GRACE) return lerp(100, 60, (t - AUTO_PERFECT) / (AUTO_GRACE - AUTO_PERFECT));
+  return 40;
+}
+
 const SOURCE = { x: 86, y: 230, w: 120, h: 58, name: L('原料砂', 'Raw Sand'), icon: 'sand', approachX: 176 };
 const SHIPPING = { x: 86, y: 330, w: 120, h: 58, name: L('出貨台', 'Shipping'), icon: 'box', approachX: 176 };
 const MAP_CARDS = [
@@ -959,7 +974,7 @@ function drawBriefing() {
   text(L('原料', 'Sand'), 310, stripY, 9, '#5d7187', 'center', '800');
   text(L('出貨', 'Ship'), 344 + 12 * 45, stripY, 9, '#5d7187', 'center', '800');
 
-  text(L('小提示：品質 70 以上會累積 Combo，太差會中斷。訂單耐心會一直倒數！', 'Tip: quality 70+ builds your combo, low quality breaks it. Customer patience keeps ticking!'), 480, 444, 12, '#5a7287', 'center', '700');
+  text(L('新玩法：標「自動」的設備放入晶圓就會自己跑，跑完要及時取出，放太久會報廢；晶圓可以先放在中間的暫存台。', 'AUTO machines run on their own. Collect in time or the wafer is scrapped. Park wafers on the middle racks.'), 480, 444, 12, '#5a7287', 'center', '700');
 
   button('toMap', 278, 486, 168, 40, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
   button('go', 494, 482, 226, 46, L('開工！ ▶', 'Start Shift! ▶'), () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
@@ -1006,12 +1021,15 @@ function startShift(i, testMode) {
     time: def.time, timeMax: def.time,
     served: 0, expired: 0, deliveries: [],
     order: null,
-    player: { x: 480, y: 300, tx: 480, ty: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
+    player: { x: 480, y: 340, tx: 480, ty: 340, slide: 0, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
     wafer: null, action: null, pending: null, target: null,
     paused: false, msg: L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), msgT: 3, msgColor: '#ffffff',
     eventT: 30 - curShift * 3, eventWarn: false,
     lastWarn: 999, orderWarn: 999,
-    endT: 0, success: false, test: !!testMode
+    endT: 0, success: false, test: !!testMode,
+    st: STATIONS.map(() => ({ wafer: null, mode: 'idle', t: 0, beep: 0 })),
+    shelves: SHELVES.map(() => null),
+    scrapped: 0
   };
   shift.order = makeOrder();
   goScene('PLAY');
@@ -1047,7 +1065,7 @@ function finishShift() {
   const complete = shift.served >= def.goal;
   const completeBonus = complete ? 8 : 0;
   const speedBonus = complete ? clamp(shift.time / def.time, 0, 1) * 7 : 0;
-  const penalty = shift.expired * 5;
+  const penalty = shift.expired * 5 + shift.scrapped * 3;
   const score = clamp(Math.round(qualityPart + completeBonus + speedBonus - penalty), 0, 100);
   const avgQ = shift.deliveries.length ? shift.deliveries.reduce((a, d) => a + d.quality, 0) / shift.deliveries.length : 0;
   const prev = store.scores[curShift];
@@ -1065,7 +1083,7 @@ function finishShift() {
   result = {
     idx: curShift, def, score, stars: complete ? starsOf(score) : 0, prevBest: prev, record,
     served: shift.served, goal: def.goal, avgQ, expired: shift.expired,
-    timeLeft: shift.time, complete, verdict,
+    timeLeft: shift.time, complete, verdict, scrapped: shift.scrapped,
     shown: 0, t: 0, sfxStar: -1, confetti: false, speed: gameSpeed
   };
   shift = null;
@@ -1131,6 +1149,7 @@ function updateShift(dt) {
     }
   }
 
+  updateMachines(dt);
   if (shift.action) {
     const a = shift.action;
     a.t += dt;
@@ -1150,6 +1169,7 @@ function obstacles() {
   for (const s of STATIONS) arr.push({ x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h });
   arr.push({ x: SOURCE.x - SOURCE.w / 2, y: SOURCE.y - SOURCE.h / 2, w: SOURCE.w, h: SOURCE.h });
   arr.push({ x: SHIPPING.x - SHIPPING.w / 2, y: SHIPPING.y - SHIPPING.h / 2, w: SHIPPING.w, h: SHIPPING.h });
+  for (const b of SHELVES) arr.push({ x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h });
   return arr;
 }
 function collideMove(x, y) {
@@ -1180,12 +1200,17 @@ function collideMove(x, y) {
 function approachPoint(kind, idx) {
   if (kind === 'source') return { x: SOURCE.approachX, y: SOURCE.y };
   if (kind === 'shipping') return { x: SHIPPING.approachX, y: SHIPPING.y };
+  if (kind === 'shelf') {
+    const b = SHELVES[idx];
+    return { x: b.x, y: shift && shift.player.y < b.y ? b.y - 44 : b.y + 44 };
+  }
   const s = STATIONS[idx];
   return { x: s.x, y: s.approachY };
 }
 function interactCenter(kind, idx) {
   if (kind === 'source') return { x: SOURCE.x, y: SOURCE.y, r: 105 };
   if (kind === 'shipping') return { x: SHIPPING.x, y: SHIPPING.y, r: 105 };
+  if (kind === 'shelf') return { x: SHELVES[idx].x, y: SHELVES[idx].y, r: 58 };
   const s = STATIONS[idx];
   return { x: s.x, y: s.y, r: 94 };
 }
@@ -1210,7 +1235,18 @@ function updatePlayer(dt) {
     const d = Math.hypot(dx, dy);
     if (d > 3) {
       const step = Math.min(d, 270 * dt);
-      const pt = collideMove(p.x + dx / d * step, p.y + dy / d * step);
+      const ux = dx / d, uy = dy / d;
+      let pt = collideMove(p.x + ux * step, p.y + uy * step);
+      if (d - Math.hypot(shift.target.x - pt.x, shift.target.y - pt.y) < step * 0.3) {
+        // 正面被擋住：沿著障礙物側滑，直到能繼續朝目標前進
+        if (!p.slide) p.slide = (Math.abs(ux) < Math.abs(uy) ? (shift.target.x >= p.x ? -1 : 1) * Math.sign(uy || 1) : (shift.target.y >= p.y ? 1 : -1) * Math.sign(ux || 1)) || 1;
+        let alt = collideMove(p.x - uy * p.slide * step, p.y + ux * p.slide * step);
+        if (Math.hypot(alt.x - p.x, alt.y - p.y) < step * 0.3) {
+          p.slide = -p.slide;
+          alt = collideMove(p.x - uy * p.slide * step, p.y + ux * p.slide * step);
+        }
+        pt = alt;
+      } else p.slide = 0;
       p.x = pt.x; p.y = pt.y;
       p.dir = { x: dx / d, y: dy / d };
       moving = true;
@@ -1255,14 +1291,85 @@ function nearestInteract() {
     if (dist(p.x, p.y, c.x, c.y) <= c.r) return { kind: 'shipping', idx: 0 };
   }
   for (let i = 0; i < 12; i++) consider('station', i, interactCenter('station', i));
+  for (let i = 0; i < SHELVES.length; i++) consider('shelf', i, interactCenter('shelf', i));
   return best;
+}
+function activeWaferCount() {
+  if (!shift) return 0;
+  let n = shift.wafer ? 1 : 0;
+  shift.shelves.forEach((w) => { if (w) n++; });
+  shift.st.forEach((m) => { if (m.wafer) n++; });
+  return n;
+}
+function readyMachine() {
+  // 回傳已完成、等待取出的自動設備（警示中的優先）
+  let best = -1;
+  shift.st.forEach((m, i) => {
+    if (!m.wafer || m.mode === 'running') return;
+    if (best < 0 || m.t > shift.st[best].t) best = i;
+  });
+  return best;
+}
+function updateMachines(dt) {
+  for (let i = 0; i < STATIONS.length; i++) {
+    const s = STATIONS[i], m = shift.st[i];
+    if (!s.auto || !m.wafer) continue;
+    m.t += dt;
+    if (m.mode === 'running') {
+      if (m.t >= s.dur) {
+        m.mode = 'done'; m.t = 0;
+        Sfx.good();
+        FX.text(s.x, s.y - 50, L('完成！快取出', 'Done! Collect it'), '#d4ffc4', 16);
+      }
+    } else if (m.mode === 'done' && m.t >= AUTO_GRACE) {
+      m.mode = 'hot'; m.beep = 0;
+      Sfx.warn();
+      say(L('STEP ', 'STEP ') + (i + 1) + '・' + s.name + L(' 放太久了，快取出！', ' has waited too long. Collect it now!'), '#ffc0b0');
+    } else if (m.mode === 'hot') {
+      m.beep -= dt;
+      if (m.beep <= 0) { Sfx.warn(); m.beep = 1; }
+      if (m.t >= AUTO_BURN) {
+        m.wafer = null; m.mode = 'idle'; m.t = 0;
+        shift.scrapped++;
+        breakCombo(); Sfx.bad(); FX.shakeIt(6);
+        FX.burst(s.x, s.y, ['#ff9a8a', '#5b4a4a', '#ffd0c0'], 18, 170);
+        FX.text(s.x, s.y - 50, L('過頭報廢！', 'Over-processed! Scrapped'), '#ffb0a0', 18);
+        say(L('晶圓在 STEP ', 'The wafer in STEP ') + (i + 1) + L(' 放太久，報廢了！', ' waited too long and was scrapped!'), '#ffc0b0');
+      }
+    }
+  }
+}
+function stationResultFx(step, q) {
+  if (q >= 70) addCombo(); else breakCombo();
+  const s = STATIONS[step];
+  const col = q >= 85 ? '#d4ffc4' : q >= 55 ? '#fff0a0' : '#ffb0a0';
+  const word = q >= 85 ? L('PERFECT！', 'PERFECT!') : q >= 70 ? L('漂亮！', 'Nice!') : q >= 45 ? L('還可以', 'OK') : q >= 20 ? L('勉強…', 'Barely…') : L('失敗…', 'Failed…');
+  FX.text(s.x, s.y - 50, word + ' ' + Math.round(q), col, 18);
+  FX.burst(s.x, s.y, q >= 70 ? ['#8dffa8', '#ffffff', '#ffe16b'] : ['#ff9a8a', '#ffd0c0'], 12, 130, q >= 70 ? 'star' : 'dot');
+  if (q >= 70) Sfx.good(); else Sfx.bad();
+  const w = shift.wafer;
+  if (w && w.step >= 12) {
+    say(L('12 道工序完成！帶到左側出貨台交付', 'All 12 steps done! Deliver it at Shipping on the left'), '#d4ffc4');
+    FX.text(480, 210, L('晶圓完成！', 'Wafer done!'), '#ffe16b', 26);
+  } else if (w) {
+    const nx = STATIONS[w.step];
+    say(L('下一個：STEP ', 'Next: STEP ') + (w.step + 1) + '・' + nx.name + (nx.auto ? L('（自動設備）', ' (auto)') : ''), '#ffffff');
+  }
+}
+function wrongStep(s) {
+  const need = shift.wafer.step + 1;
+  const now = STATIONS[shift.wafer.step].name;
+  say(L('這片晶圓下一步是 STEP ', 'This wafer needs STEP ') + need + '・' + now + L('！', '!'), '#ffd0a0');
+  FX.text(s.x, s.y - 46, L('順序不對', 'Wrong order'), '#ffb0a0', 15);
+  Sfx.bad();
 }
 function interact(kind, idx) {
   if (!shift || shift.action || shift.phase !== 'play') return;
+  const held = shift.wafer;
   if (kind === 'source') {
-    if (shift.wafer) { say(L('手上還有晶圓，先把它走完 12 道工序！', 'You are already holding a wafer. Finish its 12 steps first!'), '#ffd0a0'); Sfx.bad(); return; }
+    if (held) { say(L('手上已經有晶圓了，可以先放到中間的暫存台', 'Your hands are full. Park the wafer on a middle rack first'), '#ffd0a0'); Sfx.bad(); return; }
+    if (activeWaferCount() >= MAX_WAFERS) { say(L('產線上已經有 ', 'Already ') + MAX_WAFERS + L(' 片晶圓，先把它們做完', ' wafers on the line. Finish some first'), '#ffd0a0'); Sfx.bad(); return; }
     shift.wafer = { step: 0, q: [] };
-    combo = 0;
     FX.burst(SOURCE.x, SOURCE.y - 20, ['#ffe16b', '#ffeaa0', '#ffffff'], 14, 160);
     FX.text(SOURCE.x + 70, SOURCE.y - 30, L('拿到晶圓！', 'Got a wafer!'), '#fff6b0', 18);
     Sfx.good();
@@ -1270,25 +1377,49 @@ function interact(kind, idx) {
     return;
   }
   if (kind === 'shipping') {
-    if (!shift.wafer || shift.wafer.step < 12) { say(L('晶片還沒完成 12 道工序，不能出貨！', 'The chip has not finished all 12 steps yet. It cannot ship!'), '#ffd0a0'); Sfx.bad(); return; }
+    if (!held || held.step < 12) { say(L('晶片還沒完成 12 道工序，不能出貨！', 'The chip has not finished all 12 steps yet. It cannot ship!'), '#ffd0a0'); Sfx.bad(); return; }
     deliverWafer();
     return;
   }
-  const s = STATIONS[idx];
-  if (!shift.wafer) { say(L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), '#ffd0a0'); Sfx.bad(); return; }
-  if (shift.wafer.step >= 12) { say(L('晶圓已完成，帶到出貨台交給客人！', 'Wafer finished! Take it to Shipping for the customer!'), '#d4ffc4'); return; }
-  if (shift.wafer.step !== idx) {
-    const need = shift.wafer.step + 1;
-    const now = STATIONS[shift.wafer.step].name;
-    say(L('現在要先去 STEP ', 'Go to STEP ') + need + '・' + now + L('！', '!'), '#ffd0a0');
-    FX.text(s.x, s.y - 46, L('順序不對', 'Wrong order'), '#ffb0a0', 15);
-    Sfx.bad();
+  if (kind === 'shelf') {
+    const sh = SHELVES[idx], on = shift.shelves[idx];
+    if (!held && !on) { say(L('暫存台是空的', 'This rack is empty'), '#ffd0a0'); return; }
+    shift.shelves[idx] = held || null;
+    shift.wafer = on || null;
+    Sfx.drop();
+    FX.text(sh.x, sh.y - 34, held && on ? L('交換', 'Swap') : held ? L('放下', 'Parked') : L('拿起', 'Picked up'), '#ffffff', 14);
     return;
   }
+  const s = STATIONS[idx];
+  if (s.auto) { interactAuto(idx); return; }
+  if (!held) { say(L('手上沒有晶圓：到原料砂拿新的，或到暫存台拿', 'Empty-handed: grab a new wafer at Raw Sand or take one from a rack'), '#ffd0a0'); Sfx.bad(); return; }
+  if (held.step >= 12) { say(L('晶圓已完成，帶到出貨台交給客人！', 'Wafer finished! Take it to Shipping for the customer!'), '#d4ffc4'); return; }
+  if (held.step !== idx) { wrongStep(s); return; }
   startStationAction(idx);
 }
+function interactAuto(idx) {
+  const s = STATIONS[idx], m = shift.st[idx], held = shift.wafer;
+  if (m.wafer && m.mode !== 'running') {
+    if (held) { say(L('手上已經有晶圓，先放到暫存台再來取', 'Hands full. Park your wafer on a rack, then collect'), '#ffd0a0'); Sfx.bad(); return; }
+    const q = autoQ(m.t), w = m.wafer;
+    m.wafer = null; m.mode = 'idle'; m.t = 0;
+    w.q.push(q); w.step++;
+    shift.wafer = w;
+    stationResultFx(idx, q);
+    return;
+  }
+  if (m.wafer) { say(s.name + L(' 加工中，還要 ', ' is running: ') + Math.ceil(s.dur - m.t) + L(' 秒', 's left'), '#ffffff'); return; }
+  if (!held) { say(L('拿著要做 STEP ', 'Bring a wafer that needs STEP ') + (idx + 1) + L(' 的晶圓才能放進來', ' to load this machine'), '#ffd0a0'); Sfx.bad(); return; }
+  if (held.step >= 12) { say(L('晶圓已完成，帶到出貨台交給客人！', 'Wafer finished! Take it to Shipping for the customer!'), '#d4ffc4'); return; }
+  if (held.step !== idx) { wrongStep(s); return; }
+  m.wafer = held; m.mode = 'running'; m.t = 0;
+  shift.wafer = null;
+  Sfx.drop();
+  FX.text(s.x, s.y - 50, L('自動加工中', 'Running'), '#d4f0ff', 15);
+  say(L('自動加工開始！可以先去做別的事，記得回來取', 'Machine running! Go do something else and come back to collect'), '#d4f0ff');
+}
 function startStationAction(idx) {
-  if (!shift || shift.action) return;
+  if (!shift || shift.action || STATIONS[idx].auto) return;
   const a = makeAction(STATIONS[idx].action);
   if (!a) return;
   a.station = idx;
@@ -1314,19 +1445,7 @@ function completeStationAction() {
     const step = shift.wafer.step;
     shift.wafer.q.push(q);
     shift.wafer.step++;
-    if (q >= 70) addCombo(); else breakCombo();
-    const s = STATIONS[step];
-    const col = q >= 85 ? '#d4ffc4' : q >= 55 ? '#fff0a0' : '#ffb0a0';
-    const word = q >= 85 ? L('PERFECT！', 'PERFECT!') : q >= 70 ? L('漂亮！', 'Nice!') : q >= 45 ? L('還可以', 'OK') : q >= 20 ? L('勉強…', 'Barely…') : L('失敗…', 'Failed…');
-    FX.text(s.x, s.y - 50, word + ' ' + Math.round(q), col, 18);
-    FX.burst(s.x, s.y, q >= 70 ? ['#8dffa8', '#ffffff', '#ffe16b'] : ['#ff9a8a', '#ffd0c0'], 12, 130, q >= 70 ? 'star' : 'dot');
-    if (q >= 70) Sfx.good(); else Sfx.bad();
-    if (shift.wafer.step >= 12) {
-      say(L('12 道工序完成！帶到左側出貨台交付', 'All 12 steps done! Deliver it at Shipping on the left'), '#d4ffc4');
-      FX.text(480, 210, L('晶圓完成！', 'Wafer done!'), '#ffe16b', 26);
-    } else {
-      say(L('下一個：STEP ', 'Next: STEP ') + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name, '#ffffff');
-    }
+    stationResultFx(step, q);
   }
 }
 function deliverWafer() {
@@ -1339,7 +1458,6 @@ function deliverWafer() {
   shift.served++;
   const doneName = shift.order ? shift.order.name : L('晶片', 'Chip');
   shift.wafer = null;
-  combo = 0;
   Sfx.perfect();
   FX.flash('220,255,210');
   FX.burst(SHIPPING.x + 30, SHIPPING.y, ['#8dffa8', '#ffe16b', '#ffffff', '#8fd9ff'], 24, 210, 'star');
@@ -1349,7 +1467,7 @@ function deliverWafer() {
     endShift(true);
   } else {
     shift.order = makeOrder();
-    say(L('繼續做下一片！先回原料砂區拿晶圓', 'On to the next one! Grab another wafer at Raw Sand'), '#d4ffc4');
+    say(L('出貨成功！繼續處理產線上的其他晶圓', 'Shipped! Keep the other wafers on the line moving'), '#d4ffc4');
   }
 }
 function togglePause() {
@@ -1414,6 +1532,7 @@ function drawKitchen() {
     drawStation(s, next);
   }
   drawSourceShipping();
+  drawShelves();
   drawChef(shift.player.x, shift.player.y, {
     t: sceneT, walk: shift.player.walk, moving: shift.player.moving,
     dir: shift.player.dir, mood: shift.player.mood, working: shift.player.working
@@ -1453,7 +1572,8 @@ function drawStation(s, next) {
   drawMiniIcon(s.icon, s.x + s.w / 2 - 17, s.y - s.h / 2 + 17, 10, 0);
   text(s.name, s.x, s.y - s.h / 2 + 18, fitSize(s.name, 64, 13, '900', 9), INK, 'center', '900');
   text(s.real, s.x, s.y - s.h / 2 + 34, 8, st.deep, 'center', '700');
-  if (done) {
+  if (s.auto) drawMachineState(s);
+  if (done && !s.auto) {
     ctx.strokeStyle = '#3ec96b'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(s.x + s.w / 2 - 40, s.y + 5); ctx.lineTo(s.x + s.w / 2 - 34, s.y + 11); ctx.lineTo(s.x + s.w / 2 - 25, s.y - 2); ctx.stroke();
   }
@@ -1461,13 +1581,56 @@ function drawStation(s, next) {
     const bob = Math.sin(sceneT * 5) * 3;
     text('▼', s.x, s.y - s.h / 2 - 20 + bob, 18, st.edge, 'center', '900', '#ffffff', 4);
     text(L('下一個', 'Next'), s.x, s.y + s.h / 2 + 16, 11, st.deep, 'center', '900');
+  } else if (near && s.auto && shift.st[s.idx].wafer && shift.st[s.idx].mode !== 'running' && !shift.wafer) {
+    fillRR(s.x - 34, s.y + s.h / 2 + 6, 68, 20, 8, 'rgba(255,255,255,.9)', st.edge, 1.5);
+    text(L('E 取出', 'E: collect'), s.x, s.y + s.h / 2 + 16, 10, st.deep, 'center', '900');
   } else if (near && shift.wafer && shift.wafer.step === s.idx) {
     fillRR(s.x - 34, s.y + s.h / 2 + 6, 68, 20, 8, 'rgba(255,255,255,.9)', st.edge, 1.5);
-    text(L('E 加工', 'E: process'), s.x, s.y + s.h / 2 + 16, 10, st.deep, 'center', '900');
+    text(s.auto ? L('E 放入', 'E: load') : L('E 加工', 'E: process'), s.x, s.y + s.h / 2 + 16, 10, st.deep, 'center', '900');
   }
   ctx.restore();
 }
 
+function drawShelves() {
+  SHELVES.forEach((b, i) => {
+    const w = shift.shelves[i];
+    ctx.save();
+    ctx.globalAlpha = 0.2; ctx.fillStyle = '#10233d';
+    ctx.beginPath(); ctx.ellipse(b.x, b.y + b.h / 2 + 5, b.w * 0.5, 6, 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+    fillRR(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 9, '#eef3f8', INK, 2);
+    fillRR(b.x - b.w / 2 + 5, b.y - b.h / 2 + 5, b.w - 10, 5, 2, '#c9d6e2');
+    if (w) {
+      drawWafer(b.x, b.y + 2, 13, { grid: 4, bg: 'transparent' });
+      fillRR(b.x + 6, b.y - b.h / 2 - 14, 30, 16, 6, 'rgba(255,255,255,.95)', INK, 1.2);
+      text(w.step >= 12 ? '✓' : w.step + '/12', b.x + 21, b.y - b.h / 2 - 6, 9, w.step >= 12 ? '#2f9a52' : INK, 'center', '900');
+    } else {
+      text(L('暫存', 'Rack'), b.x, b.y + 4, 10, '#7b8ea1', 'center', '800');
+    }
+    ctx.restore();
+  });
+}
+function drawMachineState(s) {
+  const m = shift.st[s.idx];
+  const y = s.y + 21, bw = 86;
+  if (m.mode === 'running') {
+    const r = clamp(m.t / s.dur, 0, 1);
+    fillRR(s.x - bw / 2, y - 5, bw, 10, 5, '#dfe8f1');
+    fillRR(s.x - bw / 2, y - 5, bw * r, 10, 5, '#4aa8e8');
+    text(Math.ceil(s.dur - m.t) + 's', s.x + bw / 2 + 4, y, 9, '#2f6fb0', 'left', '900');
+  } else if (m.mode === 'done' || m.mode === 'hot') {
+    const hot = m.mode === 'hot';
+    const pulse = 0.75 + Math.sin(sceneT * (hot ? 14 : 6)) * 0.25;
+    ctx.save(); ctx.globalAlpha = pulse;
+    fillRR(s.x - bw / 2, y - 9, bw, 18, 8, hot ? '#ff7a6a' : '#5bd47e', INK, 1.2);
+    ctx.restore();
+    const label = hot ? L('⚠ 快取出 ', '⚠ Take out ') + Math.ceil(AUTO_BURN - m.t) + 's' : L('✓ 完成・取出', '✓ Done · collect');
+    text(label, s.x, y, 9, hot ? '#ffffff' : INK, 'center', '900');
+  } else {
+    fillRR(s.x - 26, y - 7, 52, 14, 6, 'rgba(74,168,232,.15)', '#4aa8e8', 1);
+    text(L('自動', 'AUTO'), s.x, y, 8, '#2f6fb0', 'center', '900');
+  }
+}
 function drawSourceShipping() {
   const empty = !shift.wafer;
   const readyShip = shift.wafer && shift.wafer.step >= 12;
@@ -1527,16 +1690,27 @@ function drawPrompt() {
   if (shift.msgT <= 0) {
     if (shift.action) msg = L('加工中，訂單時間仍在跑！', 'Processing — the order clock is still running!');
     else if (shift.wafer && shift.wafer.step >= 12) msg = L('帶到左側「出貨台」，按 E 或點擊交貨', 'Take it to Shipping on the left, then press E or click to deliver');
-    else if (!shift.wafer) msg = L('到左側「原料砂」按 E 拿一片晶圓', 'Go to Raw Sand on the left and press E to grab a wafer');
+    else if (!shift.wafer && readyMachine() >= 0) msg = L('STEP ', 'STEP ') + (readyMachine() + 1) + '・' + STATIONS[readyMachine()].name + L(' 已完成，快去取出！', ' is done. Go collect it!');
+    else if (!shift.wafer) msg = L('到左側「原料砂」按 E 拿一片晶圓，或到暫存台拿', 'Grab a wafer at Raw Sand on the left, or take one from a rack');
     else msg = L('前往 STEP ', 'Head to STEP ') + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name + L('，按 E 或點擊工作站', ', then press E or click the station');
   }
   const near = nearestInteract();
   if (!shift.action && near) {
     if (near.kind === 'source' && !shift.wafer) msg = L('按 E / 點擊：拿取原料晶圓', 'E / click: grab a raw wafer');
     else if (near.kind === 'shipping' && shift.wafer && shift.wafer.step >= 12) msg = L('按 E / 點擊：交出晶圓，完成訂單', 'E / click: hand over the wafer and complete the order');
-    else if (near.kind === 'station') {
+    else if (near.kind === 'shelf') {
+      const on = shift.shelves[near.idx];
+      if (shift.wafer && on) msg = L('按 E / 點擊：和暫存台上的晶圓交換', 'E / click: swap with the wafer on the rack');
+      else if (shift.wafer) msg = L('按 E / 點擊：把晶圓放在暫存台', 'E / click: park the wafer on this rack');
+      else if (on) msg = L('按 E / 點擊：拿起暫存台上的晶圓（STEP ', 'E / click: pick up the wafer (next STEP ') + Math.min(12, on.step + 1) + L('）', ')');
+    } else if (near.kind === 'station' && STATIONS[near.idx].auto && shift.st[near.idx].wafer) {
+      const s = STATIONS[near.idx], m = shift.st[near.idx];
+      if (m.mode === 'running') msg = s.name + L(' 加工中，還要 ', ' is running: ') + Math.ceil(s.dur - m.t) + L(' 秒', 's left');
+      else if (shift.wafer) msg = L('手上有晶圓：先放到暫存台，再來取出 ', 'Hands full: park your wafer, then collect from ') + s.name;
+      else msg = L('按 E / 點擊：取出晶圓', 'E / click: collect the wafer');
+    } else if (near.kind === 'station') {
       const s = STATIONS[near.idx];
-      if (shift.wafer && shift.wafer.step === near.idx) msg = L('按 E / 點擊：開始 STEP ', 'E / click: start STEP ') + (near.idx + 1) + '・' + s.name;
+      if (shift.wafer && shift.wafer.step === near.idx) msg = (s.auto ? L('按 E / 點擊：放入自動設備 STEP ', 'E / click: load auto machine STEP ') : L('按 E / 點擊：開始 STEP ', 'E / click: start STEP ')) + (near.idx + 1) + '・' + s.name;
       else if (shift.wafer && shift.wafer.step < 12) msg = L('這站不是下一步：先去 STEP ', 'Not the next step. Go to STEP ') + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name;
     }
   }
@@ -1576,10 +1750,14 @@ function drawShiftHUD() {
   ctx.fillStyle = 'rgba(43,58,85,.16)'; ctx.fillRect(0, 71, W, 2);
   text('SHIFT ' + (shift.idx + 1) + ' · ' + def.name, 18, 21, 18, INK, 'left', '900');
   let wmsg;
-  if (!shift.wafer) wmsg = L('空手　·　前往原料砂拿晶圓', 'Empty-handed  ·  grab a wafer at Raw Sand');
+  const rm = readyMachine();
+  if (!shift.wafer && rm >= 0) wmsg = L('空手　·　STEP ', 'Empty  ·  STEP ') + (rm + 1) + L(' 完成，去取出', ' done, collect it');
+  else if (!shift.wafer && activeWaferCount() >= MAX_WAFERS) wmsg = L('空手　·　到暫存台拿晶圓', 'Empty  ·  take a wafer from a rack');
+  else if (!shift.wafer) wmsg = L('空手　·　前往原料砂拿晶圓', 'Empty  ·  grab a wafer at Raw Sand');
   else if (shift.wafer.step >= 12) wmsg = L('晶圓完成　·　帶到出貨台', 'Wafer done  ·  take it to Shipping');
   else wmsg = 'STEP ' + (shift.wafer.step + 1) + '/12 ' + STATIONS[shift.wafer.step].name + L('　·　品質 ', '  ·  Quality ') + Math.round(waferAvg()) + '%';
-  text(wmsg, 18, 49, 12, shift.wafer ? st.deep : '#c05a2a', 'left', '800');
+  wmsg += L('　·　產線 ', '  ·  On line ') + activeWaferCount() + '/' + MAX_WAFERS;
+  text(ellipsisText(wmsg, 326, 12), 18, 49, 12, shift.wafer ? st.deep : '#c05a2a', 'left', '800');
 
   // order
   const ox = 352, ow = 252;
@@ -1643,7 +1821,7 @@ function drawPrepOverlay() {
   text(label, 0, 0, 82, '#ffe16b', 'center', '900', INK, 12);
   ctx.restore();
   text(L('WASD／方向鍵移動　·　靠近工作站按 E／Space 或點擊', 'WASD / Arrows to move  ·  near a station press E / Space or click'), 480, 372, 15, '#ffffff', 'center', '700', INK, 4);
-  text(L('依 STEP 1→12 加工，最後到出貨台交貨', 'Process STEP 1→12, then deliver at Shipping'), 480, 400, 14, '#ffeeba', 'center', '800', INK, 3);
+  text(L('自動設備可以放著跑，趁空檔處理其他晶圓，記得回來取！', 'AUTO machines run alone. Work on other wafers, then come back!'), 480, 400, 14, '#ffeeba', 'center', '800', INK, 3);
   ctx.restore();
 }
 function drawDoneOverlay() {
@@ -2382,6 +2560,7 @@ function drawResult() {
   text(L('平均品質 ', 'Avg quality ') + Math.round(result.avgQ) + '%', 480, infoY + 18, 12, '#41586f', 'center', '800');
   text(L('失單 ', 'Lost orders ') + result.expired, 642, infoY + 18, 12, result.expired ? '#b5352b' : '#41586f', 'right', '800');
   text(L('剩餘時間 ', 'Time left ') + Math.ceil(result.timeLeft) + L(' 秒', 's'), 318, infoY + 41, 10, '#6b7f92', 'left', '700');
+  if (result.scrapped) text(L('報廢 ', 'Scrapped ') + result.scrapped, 400, infoY + 41, 10, '#b5352b', 'center', '800');
   if (result.speed && result.speed !== 1) text(L('速度 ', 'Speed ') + speedLabel(result.speed), 480, infoY + 41, 10, '#2f6fb0', 'center', '800');
   text(L('歷史最佳：', 'Best: ') + (store.scores[result.idx] == null ? L('—', '—') : fmtScore(store.scores[result.idx]) + L(' 分', ' pts')), 642, infoY + 41, 10, '#6b7f92', 'right', '700');
   if (result.record && result.t > 1.2) {
@@ -2501,6 +2680,7 @@ function clickTarget(x, y) {
   const hit = (o, pad) => x >= o.x - o.w / 2 - pad && x <= o.x + o.w / 2 + pad && y >= o.y - o.h / 2 - pad && y <= o.y + o.h / 2 + pad;
   if (hit(SOURCE, 24)) return { kind: 'source', idx: 0 };
   if (hit(SHIPPING, 24)) return { kind: 'shipping', idx: 0 };
+  for (let i = 0; i < SHELVES.length; i++) if (hit(SHELVES[i], 14)) return { kind: 'shelf', idx: i };
   for (const s of STATIONS) if (hit(s, 10)) return { kind: 'station', idx: s.idx };
   return null;
 }
@@ -2698,7 +2878,9 @@ window.__wf = {
       action: shift && shift.action ? shift.action.title : null,
       paused: shift ? !!shift.paused : false,
       resultScore: result ? result.score : null,
-      scores: store.scores.slice(), best: store.best, combo, speed: gameSpeed
+      scores: store.scores.slice(), best: store.best, combo, speed: gameSpeed,
+      machines: shift ? shift.st.map((m, i) => STATIONS[i].auto ? m.mode + (m.wafer ? '' : '-empty') : null) : null,
+      racks: shift ? shift.shelves.map((w) => (w ? w.step : null)) : null, scrapped: shift ? shift.scrapped : null, onLine: shift ? activeWaferCount() : null
     };
   },
   shifts: () => 3,
@@ -2726,6 +2908,14 @@ function autoCompleteShift(idx) {
     for (let i = 0; i < 12; i++) {
       shift.player.x = STATIONS[i].x;
       shift.player.y = STATIONS[i].approachY;
+      if (STATIONS[i].auto) {
+        interact('station', i);                       // 放入
+        if (!shift.st[i].wafer) return false;
+        shift.st[i].mode = 'done'; shift.st[i].t = 0;
+        interact('station', i);                       // 取出
+        if (!shift.wafer || shift.wafer.step !== i + 1) return false;
+        continue;
+      }
       startStationAction(i);
       if (!shift.action) return false;
       testFinishStation(88);
@@ -2748,6 +2938,7 @@ function actionFuzz() {
     shift.player.x = STATIONS[i].x;
     shift.player.y = STATIONS[i].approachY;
     shift.action = null;
+    if (STATIONS[i].auto) continue;
     startStationAction(i);
     if (!shift.action) { errors.push('action ' + i + ' failed to start'); continue; }
     try { draw(); } catch (e) { errors.push('action ' + i + ' draw: ' + e.message); }
@@ -2774,6 +2965,28 @@ function actionFuzz() {
   }
   goScene('MAP');
   return errors;
+}
+function machineTest() {
+  // 自動設備：放入 → 完成 → 及時取出得 100；另一台放到報廢；暫存台放下再拿起
+  const errs = [];
+  startShift(0, true);
+  shift.wafer = { step: 1, q: [80] };
+  interact('station', 1);
+  if (shift.wafer || shift.st[1].mode !== 'running') errs.push('load failed');
+  for (let k = 0; k < Math.ceil((STATIONS[1].dur + 0.5) / 0.05); k++) updateMachines(0.05);
+  if (shift.st[1].mode !== 'done') errs.push('not done after duration');
+  interact('station', 1);
+  if (!shift.wafer || shift.wafer.step !== 2 || Math.round(shift.wafer.q[1]) !== 100) errs.push('collect quality ' + (shift.wafer && shift.wafer.q[1]));
+  interact('shelf', 0);
+  if (shift.wafer || !shift.shelves[0]) errs.push('park failed');
+  interact('shelf', 0);
+  if (!shift.wafer || shift.shelves[0]) errs.push('pick up failed');
+  shift.shelves[1] = shift.wafer; shift.wafer = { step: 4, q: [80, 80, 80, 80] };
+  interact('station', 4);
+  for (let k = 0; k < Math.ceil((STATIONS[4].dur + AUTO_BURN + 0.5) / 0.05); k++) updateMachines(0.05);
+  if (shift.st[4].wafer || shift.scrapped !== 1) errs.push('scrap failed');
+  goScene('MAP'); shift = null;
+  return errs;
 }
 function navTest() {
   store.scores = new Array(3).fill(null);
@@ -2841,6 +3054,10 @@ function runSelfTest() {
   }
   out.checks.chain = scene === 'FINAL' && allDone();
   try { draw(); } catch (e) { out.draws.push('FINAL: ' + e.message); }
+  // auto machines / racks
+  const mt = machineTest();
+  out.checks.machines = mt.length === 0;
+  if (mt.length) out.errors.push(...mt.map((e) => 'machine: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -2851,7 +3068,7 @@ function runSelfTest() {
   result = { idx: 0, def: SHIFTS[0], score: 90, stars: 3, prevBest: 80, record: true, served: 2, goal: 2, avgQ: 88, expired: 0, timeLeft: 40, complete: true, verdict: '完美出貨！廠長都驚呆了！', shown: 90, t: 2, sfxStar: 2, confetti: false };
   goScene('RESULT'); try { draw(); } catch (e) { out.draws.push('RESULT: ' + e.message); }
   store.scores = [82, 84, 86]; store.best = 70;
-  shift = { def: SHIFTS[0], phase: 'play', paused: false, time: 120, timeMax: 150, served: 1, expired: 0, deliveries: [], order: { name: 'AI 晶片', patience: 40, max: 80 }, player: { x: 480, y: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' }, wafer: { step: 5, q: [80, 82, 84, 86, 88] }, action: null, pending: null, target: null, msg: '', msgT: 0, idx: 0 };
+  shift = { def: SHIFTS[0], phase: 'play', paused: false, time: 120, timeMax: 150, served: 1, expired: 0, deliveries: [], order: { name: 'AI 晶片', patience: 40, max: 80 }, player: { x: 480, y: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' }, wafer: { step: 5, q: [80, 82, 84, 86, 88] }, action: null, pending: null, target: null, msg: '', msgT: 0, idx: 0, st: STATIONS.map((x, i) => ({ wafer: i === 4 ? { step: 4, q: [] } : null, mode: i === 4 ? 'running' : 'idle', t: 2, beep: 0 })), shelves: [{ step: 3, q: [] }, null, null], scrapped: 0 };
   goScene('PLAY'); try { draw(); } catch (e) { out.draws.push('KITCHEN: ' + e.message); }
   shift.paused = true; try { draw(); } catch (e) { out.draws.push('PAUSE: ' + e.message); } shift.paused = false;
   shift.phase = 'done'; shift.success = true; shift.endT = 1; try { draw(); } catch (e) { out.draws.push('DONE: ' + e.message); } shift.phase = 'play';
@@ -2864,7 +3081,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
