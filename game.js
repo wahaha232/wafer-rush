@@ -4,14 +4,46 @@
 (function () {
 'use strict';
 
+/* ---------------- 語系 / Language ----------------
+   優先順序：網址 ?lang=en|zh → 已儲存的選擇 → 瀏覽器語言（zh* 用中文，其餘用英文）。
+   切換語系時儲存選擇並重新載入頁面，讓所有文字（含關卡資料）一次換好。 */
+const LANG_KEY = 'waferfab_lang';
+const LANG = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get('lang');
+    if (q === 'en' || q === 'zh') { localStorage.setItem(LANG_KEY, q); return q; }
+    const s = localStorage.getItem(LANG_KEY);
+    if (s === 'en' || s === 'zh') return s;
+  } catch (e) { /* 無法存取 localStorage 時改用瀏覽器語言 */ }
+  return /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+})();
+const EN = LANG === 'en';
+const L = (zh, en) => (EN ? en : zh);
+function setLang(lang) {
+  try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* ignore */ }
+  const u = new URL(location.href);
+  u.searchParams.delete('lang');
+  location.replace(u.toString());
+}
+(function applyDocLang() {
+  document.documentElement.lang = EN ? 'en' : 'zh-Hant';
+  document.title = EN ? 'Wafer Rush! The Wafer Manufacturing Process' : '晶圓製造大作戰！ The Wafer Manufacturing Process';
+  const md = document.querySelector('meta[name="description"]');
+  if (md && EN) md.setAttribute('content', 'Wafer Rush! Run a busy chip fab floor and turn sand into chips ready to ship.');
+  const hint = document.getElementById('rotate-hint');
+  if (hint && EN) hint.textContent = '↻ Rotate your phone to landscape for easier controls';
+  const cv = document.getElementById('game');
+  if (cv && EN) cv.setAttribute('aria-label', 'Wafer Rush game screen');
+})();
+
 const W = 960, H = 540;
 const TAU = Math.PI * 2;
 const FONT = '"Microsoft JhengHei","Noto Sans TC","PingFang TC",sans-serif';
 const INK = '#2b3a55';
 const STAGES = [
-  { name: '晶圓基片製造', bg: '#fff1bf', edge: '#e0a800', deep: '#8a6400', soft: '#fffbee', accent: '#f3b400' },
-  { name: '前段製程・晶圓加工', bg: '#d6f0ff', edge: '#2f8fd8', deep: '#15527f', soft: '#f3fbff', accent: '#2f8fd8' },
-  { name: '後段製程・封裝與測試', bg: '#d4f5da', edge: '#2fa24a', deep: '#17692c', soft: '#f4fff6', accent: '#2fa24a' }
+  { name: L('晶圓基片製造', 'Wafer Substrate'), bg: '#fff1bf', edge: '#e0a800', deep: '#8a6400', soft: '#fffbee', accent: '#f3b400' },
+  { name: L('前段製程・晶圓加工', 'Front-End Processing'), bg: '#d6f0ff', edge: '#2f8fd8', deep: '#15527f', soft: '#f3fbff', accent: '#2f8fd8' },
+  { name: L('後段製程・封裝與測試', 'Back-End: Package & Test'), bg: '#d4f5da', edge: '#2fa24a', deep: '#17692c', soft: '#f4fff6', accent: '#2fa24a' }
 ];
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -175,11 +207,11 @@ function gradeOf(score) {
   return 'D';
 }
 function verdictOf(score) {
-  if (score >= 90) return '完美！廠長都驚呆了！';
-  if (score >= 75) return '表現優秀，良率漂亮！';
-  if (score >= 60) return '合格過關！';
-  if (score >= 40) return '勉強可用……良率堪憂。';
-  return '整批報廢……再試一次吧！';
+  if (score >= 90) return L('完美！廠長都驚呆了！', 'Perfect! The fab manager is speechless!');
+  if (score >= 75) return L('表現優秀，良率漂亮！', 'Excellent work, great yield!');
+  if (score >= 60) return L('合格過關！', 'Passed!');
+  if (score >= 40) return L('勉強可用……良率堪憂。', 'Barely usable... yield is shaky.');
+  return L('整批報廢……再試一次吧！', 'Whole batch scrapped... try again!');
 }
 function allDone() { return store.scores.every((s) => s !== null); }
 function composite() {
@@ -319,6 +351,16 @@ function wrapText(s, x, y, maxW, size, lh, color, weight, align) {
   const paras = String(s).split('\n');
   for (const para of paras) {
     let line = '';
+    if (EN) {
+      // 英文以單字換行，避免把單字從中間切斷。
+      for (const word of para.split(' ')) {
+        const test = line ? line + ' ' + word : word;
+        if (line && ctx.measureText(test).width > maxW) { lines.push(line); line = word; }
+        else line = test;
+      }
+      lines.push(line);
+      continue;
+    }
     for (let i = 0; i < para.length; i++) {
       const ch = para[i];
       const test = line + ch;
@@ -531,38 +573,38 @@ let combo = 0, maxCombo = 0;
 
 const SHIFTS = [
   {
-    name: '早班・暖機', short: '早班', stage: 1, icon: '🏜️',
+    name: L('早班・暖機', 'Morning · Warm-up'), short: L('早班', 'Morning'), stage: 1, icon: '🏜️',
     goal: 2, time: 150, patience: 82,
-    desc: '先熟悉 12 道工序。把第一批晶片準時送到出貨台。',
-    focus: '晶圓基片製造：純化、長晶、切片、研磨。'
+    desc: L('先熟悉 12 道工序。把第一批晶片準時送到出貨台。', 'Learn the 12 steps and ship your first chips on time.'),
+    focus: L('晶圓基片製造：純化、長晶、切片、研磨。', 'Wafer substrate: purification, crystal growth, slicing, polishing.')
   },
   {
-    name: '中班・量產', short: '中班', stage: 2, icon: '⚙️',
+    name: L('中班・量產', 'Day · Mass Run'), short: L('中班', 'Day'), stage: 2, icon: '⚙️',
     goal: 3, time: 170, patience: 68,
-    desc: '訂單變多、客人耐心變短。保持品質，也保持節奏。',
-    focus: '前段製程：氧化、塗佈、曝光、蝕刻、植入、檢測。'
+    desc: L('訂單變多、客人耐心變短。保持品質，也保持節奏。', 'More orders, less patience. Keep both quality and pace.'),
+    focus: L('前段製程：氧化、塗佈、曝光、蝕刻、植入、檢測。', 'Front-end: oxidation, coating, lithography, etching, implant, inspection.')
   },
   {
-    name: '夜班・趕出貨', short: '夜班', stage: 3, icon: '📦',
+    name: L('夜班・趕出貨', 'Night · Rush Order'), short: L('夜班', 'Night'), stage: 3, icon: '📦',
     goal: 4, time: 190, patience: 56,
-    desc: '最後一班，四片晶片都要出貨。手腳要快，良率也要顧。',
-    focus: '後段製程：切割、封裝與最終測試。'
+    desc: L('最後一班，四片晶片都要出貨。手腳要快，良率也要顧。', 'Final shift: ship all four chips. Be fast, mind the yield.'),
+    focus: L('後段製程：切割、封裝與最終測試。', 'Back-end: dicing, packaging and final test.')
   }
 ];
 
 const STATIONS = [
-  { name: '矽砂純化', real: '矽砂提煉', icon: 'sand', stage: 1, action: 'purify', tip: '石英砂純化到 11 個 9，才能做電子級矽。' },
-  { name: '長晶', real: '柴氏長晶法', icon: 'crystal', stage: 1, action: 'crystal', tip: '1420°C 熔融矽，拉速決定晶棒粗細。' },
-  { name: '切片', real: '晶圓切片', icon: 'saw', stage: 1, action: 'slice', tip: '鑽石線鋸把晶棒切成薄片。' },
-  { name: '研磨拋光', real: '研磨與 CMP', icon: 'polish', stage: 1, action: 'polish', tip: '磨平切割損傷，表面要像鏡子。' },
-  { name: '氧化沉積', real: '氧化與薄膜沉積', icon: 'oven', stage: 2, action: 'thermal', tip: '溫度均勻，薄膜厚度才會均勻。' },
-  { name: '光阻塗佈', real: '光阻塗佈', icon: 'drop', stage: 2, action: 'coating', tip: '滴在中心，高速旋轉鋪成薄膜。' },
-  { name: '光刻曝光', real: '光刻曝光', icon: 'mask', stage: 2, action: 'exposure', tip: '光罩對準誤差可能只有幾奈米。' },
-  { name: '蝕刻', real: '蝕刻', icon: 'etch', stage: 2, action: 'etch', tip: '把沒被保護的材料精準移除。' },
-  { name: '離子植入', real: '離子植入', icon: 'ion', stage: 2, action: 'implant', tip: '劑量恰到好處，導電特性才正確。' },
-  { name: '晶圓檢測', real: '晶圓檢測', icon: 'scan', stage: 2, action: 'inspect', tip: '及早找出微粒、刮痕與圖案缺陷。' },
-  { name: '晶圓切割', real: '晶圓切割', icon: 'blade', stage: 3, action: 'dicing', tip: '沿切割道把晶圓切成獨立晶粒。' },
-  { name: '封裝測試', real: '封裝與測試', icon: 'box', stage: 3, action: 'package', tip: '符合規格的良品才能出貨。' }
+  { name: L('矽砂純化', 'Purify Sand'), real: L('矽砂提煉', 'Silicon Refining'), icon: 'sand', stage: 1, action: 'purify', tip: L('石英砂純化到 11 個 9，才能做電子級矽。', 'Quartz sand is refined to 11 nines to become electronic-grade silicon.') },
+  { name: L('長晶', 'Crystal Growth'), real: L('柴氏長晶法', 'Czochralski Process'), icon: 'crystal', stage: 1, action: 'crystal', tip: L('1420°C 熔融矽，拉速決定晶棒粗細。', 'Molten silicon at 1420°C; pull speed sets the ingot diameter.') },
+  { name: L('切片', 'Slicing'), real: L('晶圓切片', 'Wafer Slicing'), icon: 'saw', stage: 1, action: 'slice', tip: L('鑽石線鋸把晶棒切成薄片。', 'A diamond wire saw slices the ingot into thin wafers.') },
+  { name: L('研磨拋光', 'Polishing'), real: L('研磨與 CMP', 'Grinding & CMP'), icon: 'polish', stage: 1, action: 'polish', tip: L('磨平切割損傷，表面要像鏡子。', 'Grind away saw damage until the surface is a mirror.') },
+  { name: L('氧化沉積', 'Oxidation'), real: L('氧化與薄膜沉積', 'Oxidation & CVD'), icon: 'oven', stage: 2, action: 'thermal', tip: L('溫度均勻，薄膜厚度才會均勻。', 'Even temperature gives an even film thickness.') },
+  { name: L('光阻塗佈', 'Coating'), real: L('光阻塗佈', 'Resist Coating'), icon: 'drop', stage: 2, action: 'coating', tip: L('滴在中心，高速旋轉鋪成薄膜。', 'Drop resist in the center and spin it into a thin film.') },
+  { name: L('光刻曝光', 'Lithography'), real: L('光刻曝光', 'Lithography'), icon: 'mask', stage: 2, action: 'exposure', tip: L('光罩對準誤差可能只有幾奈米。', 'Mask alignment error may be only a few nanometers.') },
+  { name: L('蝕刻', 'Etching'), real: L('蝕刻', 'Etching'), icon: 'etch', stage: 2, action: 'etch', tip: L('把沒被保護的材料精準移除。', 'Precisely remove the material that is not protected.') },
+  { name: L('離子植入', 'Ion Implant'), real: L('離子植入', 'Ion Implant'), icon: 'ion', stage: 2, action: 'implant', tip: L('劑量恰到好處，導電特性才正確。', 'Only the right dose gives the right electrical behavior.') },
+  { name: L('晶圓檢測', 'Inspection'), real: L('晶圓檢測', 'Inspection'), icon: 'scan', stage: 2, action: 'inspect', tip: L('及早找出微粒、刮痕與圖案缺陷。', 'Catch particles, scratches and pattern defects early.') },
+  { name: L('晶圓切割', 'Dicing'), real: L('晶圓切割', 'Dicing'), icon: 'blade', stage: 3, action: 'dicing', tip: L('沿切割道把晶圓切成獨立晶粒。', 'Cut along the scribe lines to separate the dies.') },
+  { name: L('封裝測試', 'Pack & Test'), real: L('封裝與測試', 'Packaging & Test'), icon: 'box', stage: 3, action: 'package', tip: L('符合規格的良品才能出貨。', 'Only chips that meet spec can ship.') }
 ];
 STATIONS.forEach((s, i) => {
   s.idx = i;
@@ -570,8 +612,8 @@ STATIONS.forEach((s, i) => {
   if (i < 6) { s.x = 160 + i * 140; s.y = 146; s.row = 'top'; s.approachY = s.y + 76; }
   else { s.x = 860 - (i - 6) * 140; s.y = 420; s.row = 'bottom'; s.approachY = s.y - 76; }
 });
-const SOURCE = { x: 86, y: 230, w: 120, h: 58, name: '原料砂', icon: 'sand', approachX: 176 };
-const SHIPPING = { x: 86, y: 330, w: 120, h: 58, name: '出貨台', icon: 'box', approachX: 176 };
+const SOURCE = { x: 86, y: 230, w: 120, h: 58, name: L('原料砂', 'Raw Sand'), icon: 'sand', approachX: 176 };
+const SHIPPING = { x: 86, y: 330, w: 120, h: 58, name: L('出貨台', 'Shipping'), icon: 'box', approachX: 176 };
 const MAP_CARDS = [
   { x: 58, y: 118, w: 272, h: 300 },
   { x: 344, y: 118, w: 272, h: 300 },
@@ -609,6 +651,10 @@ function muteButton(x, y) {
   const b = button('mute', x, y, 46, 40, '', () => toggleMute(), { color: 'white', radius: 13 });
   drawSpeaker(x + 23, y + 20, !Sfx.muted);
   return b;
+}
+function langButton(x, y) {
+  // 語系切換：顯示「要切換成的語言」。
+  return button('lang', x, y, 62, 40, EN ? '中文' : 'EN', () => { Sfx.click(); setLang(EN ? 'zh' : 'en'); }, { color: 'white', size: 16, radius: 13 });
 }
 function hitButtons(x, y) {
   for (let i = BTNS.length - 1; i >= 0; i--) {
@@ -759,9 +805,9 @@ function drawTitle() {
     drawMiniIcon(STATIONS[i].icon, x, y, 11, Math.sin(t + i) * 0.12);
   }
   ctx.restore();
-  text('晶圓製造大作戰！', 480, 66, 47, '#ffffff', 'center', '900', INK, 11);
+  text(L('晶圓製造大作戰！', 'Wafer Rush!'), 480, 66, 47, '#ffffff', 'center', '900', INK, 11);
   text('The Wafer Manufacturing Process', 480, 106, 18, '#2b5d8a', 'center', '700');
-  text('連續製程廚房・12 道工序一次跑完', 480, 132, 13, '#3f6b8d', 'center', '700');
+  text(L('連續製程廚房・12 道工序一次跑完', 'One busy fab floor · all 12 steps in one run'), 480, 132, 13, '#3f6b8d', 'center', '700');
   const wy = 246 + Math.sin(t * 2.1) * 7;
   ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = '#ffffff';
   ctx.beginPath(); ctx.arc(480, wy, 104 + Math.sin(t * 2.1) * 3, 0, TAU); ctx.fill(); ctx.restore();
@@ -771,22 +817,24 @@ function drawTitle() {
     drawStar(480 + Math.cos(a) * 108, wy + Math.sin(a) * 108, 7 + Math.sin(t * 3 + i) * 2, '#fff2a3', '#c58a00');
   }
   const hasProgress = store.scores.some((v) => v !== null);
-  button('start', 330, 356, 300, 60, hasProgress ? '繼續班表 ▶' : '開始遊戲 ▶', () => { Sfx.click(); goScene('MAP'); }, { color: 'yellow', size: 25, radius: 18 });
-  text('歷史最佳綜合良率：' + (store.best > 0 ? store.best.toFixed(1) + '%' : '—'), 480, 448, 18, '#214a6b', 'center', '800');
-  text('完成班次：' + store.scores.filter((v) => v !== null).length + ' / 3', 480, 474, 15, '#3b6b8c', 'center', '700');
-  text('WASD / 方向鍵移動　·　E / Space 互動　·　M 靜音', 480, 510, 15, '#355d7a', 'center', '700');
+  button('start', 330, 356, 300, 60, hasProgress ? L('繼續班表 ▶', 'Continue ▶') : L('開始遊戲 ▶', 'Start Game ▶'), () => { Sfx.click(); goScene('MAP'); }, { color: 'yellow', size: 25, radius: 18 });
+  text(L('歷史最佳綜合良率：', 'Best overall yield: ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')), 480, 448, 18, '#214a6b', 'center', '800');
+  text(L('完成班次：', 'Shifts cleared: ') + store.scores.filter((v) => v !== null).length + ' / 3', 480, 474, 15, '#3b6b8c', 'center', '700');
+  text(L('WASD / 方向鍵移動　·　E / Space 互動　·　M 靜音', 'WASD / Arrows to move  ·  E / Space to interact  ·  M to mute'), 480, 510, 15, '#355d7a', 'center', '700');
   muteButton(902, 10);
+  langButton(834, 10);
 }
 
 /* ---------------- map ---------------- */
 function drawMap() {
   const t = sceneT;
   drawBackdrop({ top: '#effbff', bottom: '#c6e9fb' });
-  button('home', 14, 12, 104, 34, '← 標題', () => { Sfx.click(); goScene('TITLE'); }, { color: 'white', size: 16, radius: 11 });
-  text('班次選擇', 480, 38, 30, '#ffffff', 'center', '900', INK, 8);
-  text('歷史最佳 ' + (store.best > 0 ? store.best.toFixed(1) + '%' : '—'), 730, 40, 15, '#2d6288', 'left', '800');
+  button('home', 14, 12, 104, 34, L('← 標題', '← Title'), () => { Sfx.click(); goScene('TITLE'); }, { color: 'white', size: 16, radius: 11 });
+  text(L('班次選擇', 'Choose a Shift'), 480, 38, 30, '#ffffff', 'center', '900', INK, 8);
+  text(L('歷史最佳 ', 'Best ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')), 700, 40, 15, '#2d6288', 'left', '800');
   muteButton(902, 10);
-  text('夜班品質越好，綜合良率越高。每班都要把晶圓走完 12 道工序！', 480, 76, 13, '#3d6582', 'center', '700');
+  langButton(834, 10);
+  text(L('夜班品質越好，綜合良率越高。每班都要把晶圓走完 12 道工序！', 'Every shift takes each wafer through all 12 steps. Higher quality, higher overall yield!'), 480, 76, 13, '#3d6582', 'center', '700');
 
   const nextIdx = allDone() ? -1 : nextUnfinished();
   SHIFTS.forEach((sh, i) => {
@@ -810,31 +858,31 @@ function drawMap() {
 
     if (!unlocked) {
       drawLock(c.x + c.w / 2, c.y + 138, 42, true);
-      text('完成前一班才能解鎖', c.x + c.w / 2, c.y + 210, 13, '#708396', 'center', '700');
+      text(L('完成前一班才能解鎖', 'Clear the previous shift to unlock'), c.x + c.w / 2, c.y + 210, 13, '#708396', 'center', '700');
     } else {
-      text('目標：出貨 ' + sh.goal + ' 片晶片', c.x + c.w / 2, c.y + 116, 16, st.deep, 'center', '900');
-      text('時間 ' + sh.time + ' 秒　·　客人耐心 ' + sh.patience + ' 秒', c.x + c.w / 2, c.y + 144, 12, '#536b80', 'center', '700');
+      text(L('目標：出貨 ', 'Goal: ship ') + sh.goal + L(' 片晶片', ' chips'), c.x + c.w / 2, c.y + 116, 16, st.deep, 'center', '900');
+      text(L('時間 ', 'Time ') + sh.time + L(' 秒　·　客人耐心 ', 's  ·  Patience ') + sh.patience + L(' 秒', 's'), c.x + c.w / 2, c.y + 144, 12, '#536b80', 'center', '700');
       drawStarsRow(c.x + c.w / 2, c.y + 184, done ? starsOf(store.scores[i]) : 0, 17, 40);
-      text(done ? '最高 ' + fmtScore(store.scores[i]) + ' 分' : '尚未完成', c.x + c.w / 2, c.y + 222, 14, done ? st.deep : '#7b8ea1', 'center', '800');
-      if (!done) text('點擊卡片開始', c.x + c.w / 2, c.y + 252, 12, st.edge, 'center', '900');
+      text(done ? L('最高 ', 'Best ') + fmtScore(store.scores[i]) + L(' 分', ' pts') : L('尚未完成', 'Not cleared yet'), c.x + c.w / 2, c.y + 222, 14, done ? st.deep : '#7b8ea1', 'center', '800');
+      if (!done) text(L('點擊卡片開始', 'Click the card to start'), c.x + c.w / 2, c.y + 252, 12, st.edge, 'center', '900');
     }
-    text('第 ' + (i + 1) + ' 班', c.x + c.w / 2, c.y + c.h - 18, 12, unlocked ? st.deep : '#8090a0', 'center', '800');
+    text(L('第 ', 'Shift ') + (i + 1) + L(' 班', ''), c.x + c.w / 2, c.y + c.h - 18, 12, unlocked ? st.deep : '#8090a0', 'center', '800');
   });
 
   if (allDone()) {
-    button('final', 330, 470, 300, 48, '🏆 最終成績', () => { Sfx.click(); openFinal(); }, { color: 'green', size: 20, radius: 14 });
+    button('final', 330, 470, 300, 48, L('🏆 最終成績', '🏆 Final Results'), () => { Sfx.click(); openFinal(); }, { color: 'green', size: 20, radius: 14 });
   } else {
     const n = nextUnfinished();
-    button('next', 330, 470, 300, 48, '▶ 開始第 ' + (n + 1) + ' 班', () => { Sfx.click(); startBriefing(n); }, { color: 'yellow', size: 20, radius: 14 });
+    button('next', 330, 470, 300, 48, L('▶ 開始第 ', '▶ Start Shift ') + (n + 1) + L(' 班', ''), () => { Sfx.click(); startBriefing(n); }, { color: 'yellow', size: 20, radius: 14 });
   }
-  text('每一班都是同一個連續廚房，12 個工作站依序完成', 480, 532, 11, '#4b6b84', 'center', '600');
+  text(L('每一班都是同一個連續廚房，12 個工作站依序完成', 'Every shift uses the same fab floor: finish the 12 stations in order'), 480, 532, 11, '#4b6b84', 'center', '600');
 }
 function mapHit(x, y) {
   for (let i = 0; i < 3; i++) {
     const c = MAP_CARDS[i];
     if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) {
       if (i < unlockedCount()) { Sfx.click(); startBriefing(i); }
-      else { Sfx.bad(); FX.shakeIt(3); FX.text(x, y, '先完成前一班！', '#ffd0c0', 16); }
+      else { Sfx.bad(); FX.shakeIt(3); FX.text(x, y, L('先完成前一班！', 'Clear the previous shift first!'), '#ffd0c0', 16); }
       return true;
     }
   }
@@ -846,7 +894,7 @@ function drawBriefing() {
   const sh = SHIFTS[selectedShift];
   const st = STAGES[sh.stage - 1];
   drawBackdrop({ top: '#f7fdff', bottom: st.bg });
-  button('home', 14, 12, 104, 34, '← 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
+  button('home', 14, 12, 104, 34, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
   muteButton(902, 10);
 
   card(38, 54, 884, 420, '#ffffff', INK, 20);
@@ -858,20 +906,20 @@ function drawBriefing() {
 
   fillRR(62, 148, 250, 248, 16, st.soft, st.edge, 2);
   drawMiniIcon(STATIONS[sh.stage === 1 ? 1 : sh.stage === 2 ? 6 : 11].icon, 187, 210, 36, Math.sin(sceneT * 1.4) * 0.06);
-  text('本班目標', 187, 270, 12, '#60758a', 'center', '700');
-  text('出貨 ' + sh.goal + ' 片晶片', 187, 298, 24, st.deep, 'center', '900');
-  text('時間 ' + sh.time + ' 秒', 187, 330, 14, '#405a70', 'center', '800');
-  text('客人耐心 ' + sh.patience + ' 秒', 187, 352, 13, '#405a70', 'center', '700');
+  text(L('本班目標', 'Shift Goal'), 187, 270, 12, '#60758a', 'center', '700');
+  text(L('出貨 ', 'Ship ') + sh.goal + L(' 片晶片', ' chips'), 187, 298, 24, st.deep, 'center', '900');
+  text(L('時間 ', 'Time ') + sh.time + L(' 秒', 's'), 187, 330, 14, '#405a70', 'center', '800');
+  text(L('客人耐心 ', 'Patience ') + sh.patience + L(' 秒', 's'), 187, 352, 13, '#405a70', 'center', '700');
   const best = store.scores[selectedShift];
-  text(best !== null ? '最高 ' + fmtScore(best) + ' 分' : '尚未挑戰', 187, 380, 12, '#6b7f92', 'center', '700');
+  text(best !== null ? L('最高 ', 'Best ') + fmtScore(best) + L(' 分', ' pts') : L('尚未挑戰', 'Not played yet'), 187, 380, 12, '#6b7f92', 'center', '700');
 
-  text('任務說明', 340, 165, 17, st.deep, 'left', '900');
+  text(L('任務說明', 'Mission'), 340, 165, 17, st.deep, 'left', '900');
   fillRR(332, 155, 4, 22, 2, st.edge);
   wrapText(sh.desc, 344, 188, 546, 16, 25, INK, '600');
-  text('操作方式', 340, 238, 17, st.deep, 'left', '900');
+  text(L('操作方式', 'Controls'), 340, 238, 17, st.deep, 'left', '900');
   fillRR(332, 228, 4, 22, 2, st.edge);
-  wrapText('WASD／方向鍵移動，走到工作站按 E／Space 或直接點擊。手上會拿著晶圓，依 STEP 1→12 加工，最後到出貨台交給客人。', 344, 262, 546, 14, 22, '#41566d', '600');
-  text('製程重點', 340, 322, 17, st.deep, 'left', '900');
+  wrapText(L('WASD／方向鍵移動，走到工作站按 E／Space 或直接點擊。手上會拿著晶圓，依 STEP 1→12 加工，最後到出貨台交給客人。', 'Move with WASD / arrow keys. At a station press E / Space, or just click it. Carry the wafer through STEP 1→12, then hand it to the customer at Shipping.'), 344, 262, 546, 14, 22, '#41566d', '600');
+  text(L('製程重點', 'Process Focus'), 340, 322, 17, st.deep, 'left', '900');
   fillRR(332, 312, 4, 22, 2, st.edge);
   wrapText(sh.focus, 344, 346, 546, 13, 20, '#526a80', '600');
 
@@ -884,14 +932,14 @@ function drawBriefing() {
     ctx.strokeStyle = STAGES[STATIONS[i].stage - 1].edge; ctx.lineWidth = 2; ctx.stroke();
     text(String(i + 1), x, stripY, 9, INK, 'center', '900');
   }
-  text('原料', 310, stripY, 9, '#5d7187', 'center', '800');
-  text('出貨', 344 + 12 * 45, stripY, 9, '#5d7187', 'center', '800');
+  text(L('原料', 'Sand'), 310, stripY, 9, '#5d7187', 'center', '800');
+  text(L('出貨', 'Ship'), 344 + 12 * 45, stripY, 9, '#5d7187', 'center', '800');
 
-  text('小提示：品質 70 以上會累積 Combo，太差會中斷。訂單耐心會一直倒數！', 480, 444, 12, '#5a7287', 'center', '700');
+  text(L('小提示：品質 70 以上會累積 Combo，太差會中斷。訂單耐心會一直倒數！', 'Tip: quality 70+ builds your combo, low quality breaks it. Customer patience keeps ticking!'), 480, 444, 12, '#5a7287', 'center', '700');
 
-  button('toMap', 278, 486, 168, 40, '◀ 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
-  button('go', 494, 482, 226, 46, '開工！ ▶', () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
-  text('按 Enter 也可以開工', 790, 506, 11, '#4e6d86', 'center', '600');
+  button('toMap', 278, 486, 168, 40, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
+  button('go', 494, 482, 226, 46, L('開工！ ▶', 'Start Shift! ▶'), () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
+  text(L('按 Enter 也可以開工', 'Or press Enter'), 790, 506, 11, '#4e6d86', 'center', '600');
 }
 
 /* ================================================================
@@ -899,18 +947,18 @@ function drawBriefing() {
    ================================================================ */
 const APANEL = { x: 236, y: 124, w: 488, h: 326 };
 const AINNER = { x: 264, y: 188, w: 432, h: 196 };
-const ORDER_NAMES = ['手機晶片', 'AI 晶片', '車用晶片', '記憶體', '感測晶片', '電源晶片'];
+const ORDER_NAMES = [L('手機晶片', 'Phone Chip'), L('AI 晶片', 'AI Chip'), L('車用晶片', 'Auto Chip'), L('記憶體', 'Memory'), L('感測晶片', 'Sensor Chip'), L('電源晶片', 'Power Chip')];
 
 function addCombo() {
   combo++;
   if (combo > maxCombo) maxCombo = combo;
-  if (combo === 3) { FX.combo('NICE！'); Sfx.combo(3); }
-  else if (combo === 5) { FX.combo('GREAT！'); Sfx.combo(5); }
-  else if (combo === 8) { FX.combo('AMAZING！'); Sfx.combo(8); }
-  else if (combo > 8 && combo % 5 === 0) { FX.combo('COMBO ×' + combo + '！'); Sfx.combo(combo); }
+  if (combo === 3) { FX.combo(L('NICE！', 'NICE!')); Sfx.combo(3); }
+  else if (combo === 5) { FX.combo(L('GREAT！', 'GREAT!')); Sfx.combo(5); }
+  else if (combo === 8) { FX.combo(L('AMAZING！', 'AMAZING!')); Sfx.combo(8); }
+  else if (combo > 8 && combo % 5 === 0) { FX.combo('COMBO ×' + combo + L('！', '!')); Sfx.combo(combo); }
 }
 function breakCombo() {
-  if (combo >= 3) FX.text(480, 144, 'COMBO 中斷', '#ff9a9a', 16);
+  if (combo >= 3) FX.text(480, 144, L('COMBO 中斷', 'COMBO BROKEN'), '#ff9a9a', 16);
   combo = 0;
 }
 function say(msg, color) {
@@ -936,7 +984,7 @@ function startShift(i, testMode) {
     order: null,
     player: { x: 480, y: 300, tx: 480, ty: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
     wafer: null, action: null, pending: null, target: null,
-    paused: false, msg: '先到左側原料砂區拿一片晶圓', msgT: 3, msgColor: '#ffffff',
+    paused: false, msg: L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), msgT: 3, msgColor: '#ffffff',
     eventT: 30 - curShift * 3, eventWarn: false,
     lastWarn: 999, orderWarn: 999,
     endT: 0, success: false, test: !!testMode
@@ -985,11 +1033,11 @@ function finishShift() {
   if (comp !== null && comp > store.best) store.best = comp;
   saveStore();
   let verdict;
-  if (!complete) verdict = '訂單沒出完……再挑戰一次！';
-  else if (score >= 90) verdict = '完美出貨！廠長都驚呆了！';
-  else if (score >= 75) verdict = '表現優秀，產線超順！';
-  else if (score >= 60) verdict = '合格收工！';
-  else verdict = '驚險出貨，良率要再顧。';
+  if (!complete) verdict = L('訂單沒出完……再挑戰一次！', 'Orders not finished... try again!');
+  else if (score >= 90) verdict = L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!');
+  else if (score >= 75) verdict = L('表現優秀，產線超順！', 'Excellent, the line ran smoothly!');
+  else if (score >= 60) verdict = L('合格收工！', 'Shift passed!');
+  else verdict = L('驚險出貨，良率要再顧。', 'Close call. Watch that yield.');
   result = {
     idx: curShift, def, score, stars: complete ? starsOf(score) : 0, prevBest: prev, record,
     served: shift.served, goal: def.goal, avgQ, expired: shift.expired,
@@ -1006,7 +1054,7 @@ function updateShift(dt) {
     shift.prepT -= dt;
     if (shift.prepT <= 0) {
       shift.phase = 'play';
-      FX.text(480, 190, '開工！', '#ffe16b', 36);
+      FX.text(480, 190, L('開工！', 'GO!'), '#ffe16b', 36);
       Sfx.good();
     }
     return;
@@ -1018,9 +1066,9 @@ function updateShift(dt) {
   }
   shift.time = Math.max(0, shift.time - dt);
   if (shift.time <= 0) { endShift(false); return; }
-  if (shift.time <= 15 && shift.lastWarn > 15) { Sfx.warn(); FX.text(480, 118, '剩 15 秒！', '#ffb060', 18); }
-  else if (shift.time <= 10 && shift.lastWarn > 10) { Sfx.warn(); FX.text(480, 118, '剩 10 秒！', '#ff9a7a', 18); }
-  else if (shift.time <= 5 && shift.lastWarn > 5) { Sfx.warn(); FX.text(480, 118, '剩 5 秒！', '#ff8070', 20); }
+  if (shift.time <= 15 && shift.lastWarn > 15) { Sfx.warn(); FX.text(480, 118, L('剩 15 秒！', '15 seconds left!'), '#ffb060', 18); }
+  else if (shift.time <= 10 && shift.lastWarn > 10) { Sfx.warn(); FX.text(480, 118, L('剩 10 秒！', '10 seconds left!'), '#ff9a7a', 18); }
+  else if (shift.time <= 5 && shift.lastWarn > 5) { Sfx.warn(); FX.text(480, 118, L('剩 5 秒！', '5 seconds left!'), '#ff8070', 20); }
   shift.lastWarn = shift.time;
 
   if (shift.order) {
@@ -1031,9 +1079,9 @@ function updateShift(dt) {
       shift.order = makeOrder();
       breakCombo();
       Sfx.bad(); FX.shakeIt(7);
-      FX.text(86, 300, lost + ' 客人走了！', '#ffb0a0', 16);
+      FX.text(86, 300, lost + L(' 客人走了！', ' customer left!'), '#ffb0a0', 16);
       FX.burst(86, 320, ['#ff9a8a', '#ffd0c0'], 14, 150);
-      say('客人等太久走掉了！耐心歸零會扣分', '#ffc0b0');
+      say(L('客人等太久走掉了！耐心歸零會扣分', 'The customer waited too long and left! Running out of patience costs points'), '#ffc0b0');
     } else if (shift.order.patience <= 10 && shift.orderWarn > 10) {
       Sfx.warn();
       shift.orderWarn = shift.order.patience;
@@ -1047,15 +1095,15 @@ function updateShift(dt) {
     if (shift.eventT <= 1.6 && !shift.eventWarn) {
       shift.eventWarn = true;
       Sfx.warn();
-      FX.text(480, 160, '⚠ 廠長要來催單了！', '#ffd080', 18);
+      FX.text(480, 160, L('⚠ 廠長要來催單了！', '⚠ The fab manager is coming to rush you!'), '#ffd080', 18);
     }
     if (shift.eventT <= 0) {
       shift.eventT = 28 + rand(0, 12);
       shift.eventWarn = false;
       if (shift.order) shift.order.patience = Math.max(4, shift.order.patience - 12);
-      FX.text(86, 300, '耐心 -12s！', '#ffb0a0', 16);
+      FX.text(86, 300, L('耐心 -12s！', 'Patience -12s!'), '#ffb0a0', 16);
       Sfx.bad();
-      say('廠長催單！客人耐心被砍了 12 秒', '#ffc0b0');
+      say(L('廠長催單！客人耐心被砍了 12 秒', 'Rushed by the manager! Customer patience cut by 12 seconds'), '#ffc0b0');
     }
   }
 
@@ -1188,28 +1236,28 @@ function nearestInteract() {
 function interact(kind, idx) {
   if (!shift || shift.action || shift.phase !== 'play') return;
   if (kind === 'source') {
-    if (shift.wafer) { say('手上還有晶圓，先把它走完 12 道工序！', '#ffd0a0'); Sfx.bad(); return; }
+    if (shift.wafer) { say(L('手上還有晶圓，先把它走完 12 道工序！', 'You are already holding a wafer. Finish its 12 steps first!'), '#ffd0a0'); Sfx.bad(); return; }
     shift.wafer = { step: 0, q: [] };
     combo = 0;
     FX.burst(SOURCE.x, SOURCE.y - 20, ['#ffe16b', '#ffeaa0', '#ffffff'], 14, 160);
-    FX.text(SOURCE.x + 70, SOURCE.y - 30, '拿到晶圓！', '#fff6b0', 18);
+    FX.text(SOURCE.x + 70, SOURCE.y - 30, L('拿到晶圓！', 'Got a wafer!'), '#fff6b0', 18);
     Sfx.good();
-    say('先到 STEP 1 矽砂純化，依序完成 12 道工序', '#ffffff');
+    say(L('先到 STEP 1 矽砂純化，依序完成 12 道工序', 'Go to STEP 1 Purify Sand, then do all 12 steps in order'), '#ffffff');
     return;
   }
   if (kind === 'shipping') {
-    if (!shift.wafer || shift.wafer.step < 12) { say('晶片還沒完成 12 道工序，不能出貨！', '#ffd0a0'); Sfx.bad(); return; }
+    if (!shift.wafer || shift.wafer.step < 12) { say(L('晶片還沒完成 12 道工序，不能出貨！', 'The chip has not finished all 12 steps yet. It cannot ship!'), '#ffd0a0'); Sfx.bad(); return; }
     deliverWafer();
     return;
   }
   const s = STATIONS[idx];
-  if (!shift.wafer) { say('先到左側原料砂區拿一片晶圓', '#ffd0a0'); Sfx.bad(); return; }
-  if (shift.wafer.step >= 12) { say('晶圓已完成，帶到出貨台交給客人！', '#d4ffc4'); return; }
+  if (!shift.wafer) { say(L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), '#ffd0a0'); Sfx.bad(); return; }
+  if (shift.wafer.step >= 12) { say(L('晶圓已完成，帶到出貨台交給客人！', 'Wafer finished! Take it to Shipping for the customer!'), '#d4ffc4'); return; }
   if (shift.wafer.step !== idx) {
     const need = shift.wafer.step + 1;
     const now = STATIONS[shift.wafer.step].name;
-    say('現在要先去 STEP ' + need + '・' + now + '！', '#ffd0a0');
-    FX.text(s.x, s.y - 46, '順序不對', '#ffb0a0', 15);
+    say(L('現在要先去 STEP ', 'Go to STEP ') + need + '・' + now + L('！', '!'), '#ffd0a0');
+    FX.text(s.x, s.y - 46, L('順序不對', 'Wrong order'), '#ffb0a0', 15);
     Sfx.bad();
     return;
   }
@@ -1245,15 +1293,15 @@ function completeStationAction() {
     if (q >= 70) addCombo(); else breakCombo();
     const s = STATIONS[step];
     const col = q >= 85 ? '#d4ffc4' : q >= 55 ? '#fff0a0' : '#ffb0a0';
-    const word = q >= 85 ? 'PERFECT！' : q >= 70 ? '漂亮！' : q >= 45 ? '還可以' : q >= 20 ? '勉強…' : '失敗…';
+    const word = q >= 85 ? L('PERFECT！', 'PERFECT!') : q >= 70 ? L('漂亮！', 'Nice!') : q >= 45 ? L('還可以', 'OK') : q >= 20 ? L('勉強…', 'Barely…') : L('失敗…', 'Failed…');
     FX.text(s.x, s.y - 50, word + ' ' + Math.round(q), col, 18);
     FX.burst(s.x, s.y, q >= 70 ? ['#8dffa8', '#ffffff', '#ffe16b'] : ['#ff9a8a', '#ffd0c0'], 12, 130, q >= 70 ? 'star' : 'dot');
     if (q >= 70) Sfx.good(); else Sfx.bad();
     if (shift.wafer.step >= 12) {
-      say('12 道工序完成！帶到左側出貨台交付', '#d4ffc4');
-      FX.text(480, 210, '晶圓完成！', '#ffe16b', 26);
+      say(L('12 道工序完成！帶到左側出貨台交付', 'All 12 steps done! Deliver it at Shipping on the left'), '#d4ffc4');
+      FX.text(480, 210, L('晶圓完成！', 'Wafer done!'), '#ffe16b', 26);
     } else {
-      say('下一個：STEP ' + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name, '#ffffff');
+      say(L('下一個：STEP ', 'Next: STEP ') + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name, '#ffffff');
     }
   }
 }
@@ -1265,19 +1313,19 @@ function deliverWafer() {
   const dscore = clamp(quality + patienceRatio * 6 + comboBonus, 0, 100);
   shift.deliveries.push({ quality, score: dscore });
   shift.served++;
-  const doneName = shift.order ? shift.order.name : '晶片';
+  const doneName = shift.order ? shift.order.name : L('晶片', 'Chip');
   shift.wafer = null;
   combo = 0;
   Sfx.perfect();
   FX.flash('220,255,210');
   FX.burst(SHIPPING.x + 30, SHIPPING.y, ['#8dffa8', '#ffe16b', '#ffffff', '#8fd9ff'], 24, 210, 'star');
-  FX.text(SHIPPING.x + 100, SHIPPING.y - 34, '出貨 +1　' + fmtScore(dscore) + ' 分', '#d4ffc4', 20);
-  FX.text(SHIPPING.x + 100, SHIPPING.y - 8, doneName + ' 很滿意！', '#ffffff', 14);
+  FX.text(SHIPPING.x + 100, SHIPPING.y - 34, L('出貨 +1　', 'Shipped +1  ') + fmtScore(dscore) + L(' 分', ' pts'), '#d4ffc4', 20);
+  FX.text(SHIPPING.x + 100, SHIPPING.y - 8, doneName + L(' 很滿意！', ' customer is happy!'), '#ffffff', 14);
   if (shift.served >= shift.def.goal) {
     endShift(true);
   } else {
     shift.order = makeOrder();
-    say('繼續做下一片！先回原料砂區拿晶圓', '#d4ffc4');
+    say(L('繼續做下一片！先回原料砂區拿晶圓', 'On to the next one! Grab another wafer at Raw Sand'), '#d4ffc4');
   }
 }
 function togglePause() {
@@ -1379,7 +1427,7 @@ function drawStation(s, next) {
   ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
   text(String(s.idx + 1), s.x - s.w / 2 + 17, s.y - s.h / 2 + 17, 10, '#ffffff', 'center', '900');
   drawMiniIcon(s.icon, s.x + s.w / 2 - 17, s.y - s.h / 2 + 17, 10, 0);
-  text(s.name, s.x, s.y - s.h / 2 + 18, 13, INK, 'center', '900');
+  text(s.name, s.x, s.y - s.h / 2 + 18, fitSize(s.name, 64, 13, '900', 9), INK, 'center', '900');
   text(s.real, s.x, s.y - s.h / 2 + 34, 8, st.deep, 'center', '700');
   if (done) {
     ctx.strokeStyle = '#3ec96b'; ctx.lineWidth = 2.5;
@@ -1388,10 +1436,10 @@ function drawStation(s, next) {
   if (isNext) {
     const bob = Math.sin(sceneT * 5) * 3;
     text('▼', s.x, s.y - s.h / 2 - 20 + bob, 18, st.edge, 'center', '900', '#ffffff', 4);
-    text('下一個', s.x, s.y + s.h / 2 + 16, 11, st.deep, 'center', '900');
+    text(L('下一個', 'Next'), s.x, s.y + s.h / 2 + 16, 11, st.deep, 'center', '900');
   } else if (near && shift.wafer && shift.wafer.step === s.idx) {
     fillRR(s.x - 34, s.y + s.h / 2 + 6, 68, 20, 8, 'rgba(255,255,255,.9)', st.edge, 1.5);
-    text('E 加工', s.x, s.y + s.h / 2 + 16, 10, st.deep, 'center', '900');
+    text(L('E 加工', 'E: process'), s.x, s.y + s.h / 2 + 16, 10, st.deep, 'center', '900');
   }
   ctx.restore();
 }
@@ -1407,8 +1455,8 @@ function drawSourceShipping() {
   }
   fillRR(SOURCE.x - 60, SOURCE.y - 29, 120, 58, 14, '#fff5cf', INK, 2.5);
   drawMiniIcon('sand', SOURCE.x, SOURCE.y - 6, 13);
-  text('原料砂', SOURCE.x, SOURCE.y + 16, 11, '#7a5b15', 'center', '900');
-  text('E 拿晶圓', SOURCE.x + 72, SOURCE.y, 10, '#6b5a1e', 'left', '800');
+  text(L('原料砂', 'Raw Sand'), SOURCE.x, SOURCE.y + 16, 11, '#7a5b15', 'center', '900');
+  text(L('E 拿晶圓', 'E: grab'), SOURCE.x + 72, SOURCE.y, 10, '#6b5a1e', 'left', '800');
   ctx.restore();
   // shipping
   ctx.save();
@@ -1418,8 +1466,8 @@ function drawSourceShipping() {
   }
   fillRR(SHIPPING.x - 60, SHIPPING.y - 29, 120, 58, 14, '#eefaf0', INK, 2.5);
   drawMiniIcon('box', SHIPPING.x, SHIPPING.y - 5, 15);
-  text('出貨台', SHIPPING.x, SHIPPING.y + 17, 11, '#2f6b40', 'center', '900');
-  text('E 交貨', SHIPPING.x + 72, SHIPPING.y, 10, '#2f6b40', 'left', '800');
+  text(L('出貨台', 'Shipping'), SHIPPING.x, SHIPPING.y + 17, 11, '#2f6b40', 'center', '900');
+  text(L('E 交貨', 'E: deliver'), SHIPPING.x + 72, SHIPPING.y, 10, '#2f6b40', 'left', '800');
   // waiting customer face
   if (shift.order) {
     const happy = orderRatio() > 0.45;
@@ -1453,34 +1501,46 @@ function drawPrompt() {
   if (shift.action) return;
   let msg = shift.msg || '';
   if (shift.msgT <= 0) {
-    if (shift.action) msg = '加工中，訂單時間仍在跑！';
-    else if (shift.wafer && shift.wafer.step >= 12) msg = '帶到左側「出貨台」，按 E 或點擊交貨';
-    else if (!shift.wafer) msg = '到左側「原料砂」按 E 拿一片晶圓';
-    else msg = '前往 STEP ' + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name + '，按 E 或點擊工作站';
+    if (shift.action) msg = L('加工中，訂單時間仍在跑！', 'Processing — the order clock is still running!');
+    else if (shift.wafer && shift.wafer.step >= 12) msg = L('帶到左側「出貨台」，按 E 或點擊交貨', 'Take it to Shipping on the left, then press E or click to deliver');
+    else if (!shift.wafer) msg = L('到左側「原料砂」按 E 拿一片晶圓', 'Go to Raw Sand on the left and press E to grab a wafer');
+    else msg = L('前往 STEP ', 'Head to STEP ') + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name + L('，按 E 或點擊工作站', ', then press E or click the station');
   }
   const near = nearestInteract();
   if (!shift.action && near) {
-    if (near.kind === 'source' && !shift.wafer) msg = '按 E / 點擊：拿取原料晶圓';
-    else if (near.kind === 'shipping' && shift.wafer && shift.wafer.step >= 12) msg = '按 E / 點擊：交出晶圓，完成訂單';
+    if (near.kind === 'source' && !shift.wafer) msg = L('按 E / 點擊：拿取原料晶圓', 'E / click: grab a raw wafer');
+    else if (near.kind === 'shipping' && shift.wafer && shift.wafer.step >= 12) msg = L('按 E / 點擊：交出晶圓，完成訂單', 'E / click: hand over the wafer and complete the order');
     else if (near.kind === 'station') {
       const s = STATIONS[near.idx];
-      if (shift.wafer && shift.wafer.step === near.idx) msg = '按 E / 點擊：開始 STEP ' + (near.idx + 1) + '・' + s.name;
-      else if (shift.wafer && shift.wafer.step < 12) msg = '這站不是下一步：先去 STEP ' + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name;
+      if (shift.wafer && shift.wafer.step === near.idx) msg = L('按 E / 點擊：開始 STEP ', 'E / click: start STEP ') + (near.idx + 1) + '・' + s.name;
+      else if (shift.wafer && shift.wafer.step < 12) msg = L('這站不是下一步：先去 STEP ', 'Not the next step. Go to STEP ') + (shift.wafer.step + 1) + '・' + STATIONS[shift.wafer.step].name;
     }
   }
   if (!msg) msg = '';
   fillRR(140, 496, 680, 32, 12, 'rgba(255,255,255,.85)', 'rgba(43,58,85,.25)', 1.5);
   text(ellipsisText(msg, 640, 13), 480, 512, 13, INK, 'center', '700');
   if (!shift.wafer) {
-    text('WASD / 方向鍵移動　·　點擊工作站自動前往　·　E / Space 互動', 480, 532, 9, '#5d7187', 'center', '600');
+    text(L('WASD / 方向鍵移動　·　點擊工作站自動前往　·　E / Space 互動', 'WASD / Arrows to move  ·  click a station to walk there  ·  E / Space to interact'), 480, 532, 9, '#5d7187', 'center', '600');
   }
+}
+// 文字太長時縮小字級（最小 minSize），讓英文名稱也能放進工作站卡片。
+function fitSize(s, maxW, size, weight, minSize) {
+  ctx.save();
+  let sz = size;
+  while (sz > minSize) {
+    ctx.font = (weight || '700') + ' ' + sz + 'px ' + FONT;
+    if (ctx.measureText(s).width <= maxW) break;
+    sz -= 0.5;
+  }
+  ctx.restore();
+  return sz;
 }
 function ellipsisText(s, maxW, size) {
   ctx.save(); ctx.font = '800 ' + size + 'px ' + FONT;
   if (ctx.measureText(s).width <= maxW) { ctx.restore(); return s; }
   let out = s;
-  while (out.length > 1 && ctx.measureText(out + '…').width > maxW) out = out.slice(0, -1);
-  ctx.restore(); return out + '…';
+  while (out.length > 1 && ctx.measureText(out + L('…', '…')).width > maxW) out = out.slice(0, -1);
+  ctx.restore(); return out + L('…', '…');
 }
 
 function drawShiftHUD() {
@@ -1492,18 +1552,18 @@ function drawShiftHUD() {
   ctx.fillStyle = 'rgba(43,58,85,.16)'; ctx.fillRect(0, 71, W, 2);
   text('SHIFT ' + (shift.idx + 1) + ' · ' + def.name, 18, 21, 18, INK, 'left', '900');
   let wmsg;
-  if (!shift.wafer) wmsg = '空手　·　前往原料砂拿晶圓';
-  else if (shift.wafer.step >= 12) wmsg = '晶圓完成　·　帶到出貨台';
-  else wmsg = 'STEP ' + (shift.wafer.step + 1) + '/12 ' + STATIONS[shift.wafer.step].name + '　·　品質 ' + Math.round(waferAvg()) + '%';
+  if (!shift.wafer) wmsg = L('空手　·　前往原料砂拿晶圓', 'Empty-handed  ·  grab a wafer at Raw Sand');
+  else if (shift.wafer.step >= 12) wmsg = L('晶圓完成　·　帶到出貨台', 'Wafer done  ·  take it to Shipping');
+  else wmsg = 'STEP ' + (shift.wafer.step + 1) + '/12 ' + STATIONS[shift.wafer.step].name + L('　·　品質 ', '  ·  Quality ') + Math.round(waferAvg()) + '%';
   text(wmsg, 18, 49, 12, shift.wafer ? st.deep : '#c05a2a', 'left', '800');
 
   // order
   const ox = 352, ow = 252;
-  text('訂單 ' + shift.served + '/' + def.goal + '　·　' + (shift.order ? shift.order.name : '—'), ox, 20, 12, '#41586f', 'left', '900');
+  text(L('訂單 ', 'Orders ') + shift.served + '/' + def.goal + L('　·　', '  ·  ') + (shift.order ? shift.order.name : L('—', '—')), ox, 20, 12, '#41586f', 'left', '900');
   fillRR(ox, 35, ow, 10, 5, '#e3ebf3');
   const or = orderRatio();
   fillRR(ox, 35, ow * or, 10, 5, or < 0.25 ? '#e85252' : or < 0.5 ? '#f0a23d' : '#3ec96b');
-  text('客人耐心 ' + Math.ceil(shift.order ? shift.order.patience : 0) + 's', ox, 58, 10, or < 0.25 ? '#c84b4b' : '#5d7187', 'left', '700');
+  text(L('客人耐心 ', 'Patience ') + Math.ceil(shift.order ? shift.order.patience : 0) + 's', ox, 58, 10, or < 0.25 ? '#c84b4b' : '#5d7187', 'left', '700');
   if (combo >= 2) {
     fillRR(568, 12, 70, 22, 8, 'rgba(255,206,64,.95)', '#b78200', 1.5);
     text('×' + combo, 603, 23, 12, INK, 'center', '900');
@@ -1512,7 +1572,7 @@ function drawShiftHUD() {
   // timer
   const time = Math.max(0, shift.time);
   const urgent = time <= 15;
-  text('班次剩餘', 680, 18, 11, '#5b7186', 'left', '800');
+  text(L('班次剩餘', 'Shift time'), 680, 18, 11, '#5b7186', 'left', '800');
   text(Math.ceil(time) + 's', 844, 33, 24, urgent ? '#d64545' : INK, 'right', '900');
   fillRR(680, 51, 164, 9, 4, '#dfe7f0');
   fillRR(680, 51, 164 * clamp(time / shift.timeMax, 0, 1), 9, 4, urgent ? '#e85252' : st.accent);
@@ -1552,14 +1612,14 @@ function drawPrepOverlay() {
   ctx.save();
   ctx.fillStyle = 'rgba(15,32,54,.48)'; ctx.fillRect(0, 0, W, H);
   const n = Math.ceil((shift.prepT - 0.55) / 0.6);
-  const label = n >= 3 ? '3' : n === 2 ? '2' : n === 1 ? '1' : '開工！';
-  text('準備開工……', 480, 195, 28, '#ffffff', 'center', '900', INK, 7);
+  const label = n >= 3 ? '3' : n === 2 ? '2' : n === 1 ? '1' : L('開工！', 'GO!');
+  text(L('準備開工……', 'Get ready...'), 480, 195, 28, '#ffffff', 'center', '900', INK, 7);
   const sc = 1 + Math.sin(sceneT * 7) * 0.05;
   ctx.save(); ctx.translate(480, 285); ctx.scale(sc, sc);
   text(label, 0, 0, 82, '#ffe16b', 'center', '900', INK, 12);
   ctx.restore();
-  text('WASD／方向鍵移動　·　靠近工作站按 E／Space 或點擊', 480, 372, 15, '#ffffff', 'center', '700', INK, 4);
-  text('依 STEP 1→12 加工，最後到出貨台交貨', 480, 400, 14, '#ffeeba', 'center', '800', INK, 3);
+  text(L('WASD／方向鍵移動　·　靠近工作站按 E／Space 或點擊', 'WASD / Arrows to move  ·  near a station press E / Space or click'), 480, 372, 15, '#ffffff', 'center', '700', INK, 4);
+  text(L('依 STEP 1→12 加工，最後到出貨台交貨', 'Process STEP 1→12, then deliver at Shipping'), 480, 400, 14, '#ffeeba', 'center', '800', INK, 3);
   ctx.restore();
 }
 function drawDoneOverlay() {
@@ -1568,20 +1628,20 @@ function drawDoneOverlay() {
   ctx.fillStyle = 'rgba(15,32,54,' + (0.22 + (1 - a) * 0.2) + ')'; ctx.fillRect(0, 0, W, H);
   const s = 1 + Math.sin(sceneT * 8) * 0.03;
   ctx.save(); ctx.translate(480, 260); ctx.scale(s, s);
-  text(shift.success ? '收工！' : '時間到！', 0, 0, 58, shift.success ? '#a8ffc0' : '#ffb0a0', 'center', '900', INK, 10);
+  text(shift.success ? L('收工！', 'Shift complete!') : L('時間到！', 'Time\'s up!'), 0, 0, 58, shift.success ? '#a8ffc0' : '#ffb0a0', 'center', '900', INK, 10);
   ctx.restore();
-  text('已出貨 ' + shift.served + ' / ' + shift.def.goal + ' 片晶片', 480, 330, 18, '#ffffff', 'center', '800', INK, 4);
+  text(L('已出貨 ', 'Shipped ') + shift.served + ' / ' + shift.def.goal + L(' 片晶片', ' chips'), 480, 330, 18, '#ffffff', 'center', '800', INK, 4);
   ctx.restore();
 }
 function drawPauseOverlay() {
   ctx.save(); ctx.fillStyle = 'rgba(15,32,54,.62)'; ctx.fillRect(0, 0, W, H);
   card(318, 132, 324, 272, '#ffffff', INK, 20);
-  text('暫停中', 480, 176, 28, INK, 'center', '900');
-  text('產線暫時停一下，時間也暫停', 480, 208, 13, '#5b7186', 'center', '600');
-  button('resume', 368, 232, 224, 44, '繼續生產 ▶', () => { Sfx.click(); shift.paused = false; }, { color: 'yellow', size: 18, radius: 13 });
-  button('pmap', 368, 288, 224, 40, '◀ 回到班表', () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
+  text(L('暫停中', 'Paused'), 480, 176, 28, INK, 'center', '900');
+  text(L('產線暫時停一下，時間也暫停', 'The line is on hold. The clock is stopped too.'), 480, 208, 13, '#5b7186', 'center', '600');
+  button('resume', 368, 232, 224, 44, L('繼續生產 ▶', 'Resume ▶'), () => { Sfx.click(); shift.paused = false; }, { color: 'yellow', size: 18, radius: 13 });
+  button('pmap', 368, 288, 224, 40, L('◀ 回到班表', '◀ Back to Shifts'), () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
   muteButton(368, 342);
-  text('音效開關', 414, 362, 12, '#5b7186', 'left', '700');
+  text(L('音效開關', 'Sound'), 414, 362, 12, '#5b7186', 'left', '700');
   ctx.restore();
 }
 
@@ -1598,8 +1658,8 @@ function drawActionPanel() {
   text('STEP ' + (a.station + 1), APANEL.x + 22, APANEL.y + 28, 13, '#ffffff', 'left', '900', st.deep, 3);
   text(s.name, APANEL.x + 104, APANEL.y + 28, 22, '#ffffff', 'left', '900', st.deep, 5);
   text(s.real, APANEL.x + APANEL.w - 22, APANEL.y + 28, 11, '#ffffff', 'right', '700', st.deep, 2);
-  text(a.title || '設備操作', APANEL.x + 22, APANEL.y + 74, 13, st.deep, 'left', '900');
-  text('動作中・訂單時間仍在跑', APANEL.x + APANEL.w - 22, APANEL.y + 74, 10, '#b45a3a', 'right', '800');
+  text(a.title || L('設備操作', 'Operate'), APANEL.x + 22, APANEL.y + 74, 13, st.deep, 'left', '900');
+  text(L('動作中・訂單時間仍在跑', 'Order clock still running'), APANEL.x + APANEL.w - 22, APANEL.y + 74, 10, '#b45a3a', 'right', '800');
   ctx.save();
   ctx.beginPath(); ctx.rect(AINNER.x, AINNER.y, AINNER.w, AINNER.h); ctx.clip();
   a.draw();
@@ -1639,9 +1699,9 @@ function makeAction(type) {
   }
 }
 function A_simple() {
-  const o = { title: '設備操作', tip: '按空白鍵完成', limit: 2, done: false, t: 0 };
+  const o = { title: L('設備操作', 'Operate'), tip: L('按空白鍵完成', 'Press Space to finish'), limit: 2, done: false, t: 0 };
   o.update = () => {};
-  o.draw = () => opText('準備好了嗎？', ACX, ACY, 18, INK, 'center', '900');
+  o.draw = () => opText(L('準備好了嗎？', 'Ready?'), ACX, ACY, 18, INK, 'center', '900');
   o.down = () => { o.done = true; };
   o.move = () => {}; o.up = () => {}; o.key = (k, d) => { if (d && (k === ' ' || k === 'e' || k === 'E')) o.done = true; };
   o.score = () => 50;
@@ -1650,7 +1710,7 @@ function A_simple() {
 
 /* 1. 純化：點掉雜質 */
 function A_purify() {
-  const o = { title: '點掉 6 顆雜質', tip: '點擊雜質；點到好沙子會扣品質', limit: 2.8, done: false, t: 0 };
+  const o = { title: L('點掉 6 顆雜質', 'Clear 6 impurities'), tip: L('點擊雜質；點到好沙子會扣品質', 'Click impurities. Clicking good sand lowers quality'), limit: 2.8, done: false, t: 0 };
   const targets = [];
   for (let i = 0; i < 6; i++) {
     targets.push({ x: rand(AL + 55, AL + AW - 55), y: rand(AT + 38, AT + AH - 44), a: rand(0, TAU), sp: rand(8, 18), alive: true, r: 16, c: ['#6b4a2f', '#89919d', '#c74b4b'][i % 3] });
@@ -1662,7 +1722,7 @@ function A_purify() {
       if (q.alive && dist(x, y, q.x, q.y) < q.r + 9) {
         q.alive = false; hits++;
         FX.burst(q.x, q.y, [q.c, '#ffe9a8', '#ffffff'], 10, 120);
-        FX.text(q.x, q.y - 18, '乾淨！', '#fff6b0', 14);
+        FX.text(q.x, q.y - 18, L('乾淨！', 'Clean!'), '#fff6b0', 14);
         Sfx.good();
         if (hits >= 6) o.done = true;
         return;
@@ -1670,7 +1730,7 @@ function A_purify() {
     }
     if (inArea(x, y)) {
       misses++;
-      FX.text(x, y, '那是好砂！', '#ffb0a0', 13);
+      FX.text(x, y, L('那是好砂！', 'That\'s good sand!'), '#ffb0a0', 13);
       FX.shakeIt(2);
       Sfx.bad();
     }
@@ -1689,7 +1749,7 @@ function A_purify() {
     ctx.save(); ctx.globalAlpha = 0.6;
     fillRR(AL + 20, AT + 24, AW - 40, AH - 52, 24, '#f2ca62', '#c79c3c', 2);
     ctx.restore();
-    opText('砂鍋裡的雜質會亂跑，快點掉牠們！', ACX, AT + 13, 12, '#7a5b15', 'center', '800');
+    opText(L('砂鍋裡的雜質會亂跑，快點掉牠們！', 'They move. Click fast!'), ACX, AT + 13, 12, '#7a5b15', 'center', '800');
     for (const q of targets) {
       if (!q.alive) continue;
       ctx.save(); ctx.translate(q.x, q.y);
@@ -1700,7 +1760,7 @@ function A_purify() {
       drawFace(0, 0, q.r * 0.72, 'angry');
       ctx.restore();
     }
-    opText('清除 ' + hits + '/6　·　失誤 ' + misses, ACX, AT + AH - 14, 11, misses ? '#b5352b' : '#2f7a45', 'center', '800');
+    opText(L('清除 ', 'Cleared ') + hits + L('/6　·　失誤 ', '/6  ·  Misses ') + misses, ACX, AT + AH - 14, 11, misses ? '#b5352b' : '#2f7a45', 'center', '800');
   };
   o.score = () => clamp(hits / 6 * 100 - misses * 6, 0, 100);
   return o;
@@ -1708,7 +1768,7 @@ function A_purify() {
 
 /* 2. 長晶：按住維持指針在安全區 */
 function A_crystal() {
-  const o = { title: '維持拉速在綠色區', tip: '按住滑鼠／E／空白鍵加速，放開減速', limit: 2.6, done: false, t: 0 };
+  const o = { title: L('維持拉速在綠色區', 'Keep pull speed in the green'), tip: L('按住滑鼠／E／空白鍵加速，放開減速', 'Hold mouse / E / Space to speed up, release to slow down'), limit: 2.6, done: false, t: 0 };
   let speed = 0.5, holding = false, goodT = 0;
   const half = 0.105;
   const center = () => 0.5 + Math.sin(o.t * 2.3 + 1) * 0.22 + Math.sin(o.t * 4.6) * 0.03;
@@ -1730,9 +1790,9 @@ function A_crystal() {
     const ny = yOf(speed);
     fillRR(gx + 46, ny - 8, 34, 16, 8, speed >= c - half && speed <= c + half ? '#3ec96b' : '#e85252', INK, 1.5);
     text(Math.round(speed * 100) + '%', gx + 63, ny, 9, '#ffffff', 'center', '900');
-    opText('拉速儀表', ACX, AT + 26, 12, '#41586f', 'center', '800');
-    opText(speed >= c - half && speed <= c + half ? '安全區內！' : speed < c ? '太慢，晶棒變粗' : '太快，晶棒變細', ACX, AT + 164, 12, speed >= c - half && speed <= c + half ? '#2f7a45' : '#b5352b', 'center', '800');
-    opText('安全區累積 ' + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + 182, 10, '#5d7187', 'center', '700');
+    opText(L('拉速儀表', 'Pull speed'), ACX, AT + 26, 12, '#41586f', 'center', '800');
+    opText(speed >= c - half && speed <= c + half ? L('安全區內！', 'In the zone!') : speed < c ? L('太慢，晶棒變粗', 'Too slow: ingot gets thick') : L('太快，晶棒變細', 'Too fast: ingot gets thin'), ACX, AT + 164, 12, speed >= c - half && speed <= c + half ? '#2f7a45' : '#b5352b', 'center', '800');
+    opText(L('安全區累積 ', 'Time in zone ') + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + 182, 10, '#5d7187', 'center', '700');
     // tiny rod
     ctx.save(); ctx.translate(AL + 42, AT + 116);
     ctx.fillStyle = '#d6e2ee'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
@@ -1746,7 +1806,7 @@ function A_crystal() {
 
 /* 3. 切片：抓準時機 */
 function A_slice() {
-  const o = { title: '在綠色區切下', tip: '點擊或按空白鍵，在綠色目標帶切斷', limit: 2.6, done: false, t: 0 };
+  const o = { title: L('在綠色區切下', 'Cut in the green zone'), tip: L('點擊或按空白鍵，在綠色目標帶切斷', 'Click or press Space inside the green target band'), limit: 2.6, done: false, t: 0 };
   let cutQ = 0, cut = false;
   const bandC = 0.53, bandW = 0.16;
   o.down = () => {
@@ -1764,13 +1824,13 @@ function A_slice() {
     const pos = clamp(o.t / o.limit, 0, 1);
     const x0 = AL + 26, x1 = AL + AW - 24, yy = AT + 108;
     fillRR(x0, yy - 22, x1 - x0, 44, 14, 'rgba(150,170,190,.28)', '#8a9caf', 2);
-    text('切', x1 + 2, yy, 20, INK, 'center', '900');
+    text(L('切', 'CUT'), x1 + 2, yy, 20, INK, 'center', '900');
     fillRR(lerp(x0, x1, bandC - bandW / 2), yy - 30, (x1 - x0) * bandW, 60, 8, 'rgba(70,207,116,.6)', '#2f9e57', 1.5);
     const px = lerp(x0, x1, pos);
     ctx.fillStyle = '#e85252'; ctx.fillRect(px - 3, yy - 36, 6, 72);
-    text('目標 56', lerp(x0, x1, bandC), yy + 42, 10, '#2f7a45', 'center', '800');
-    if (cut) opText(cutQ >= 70 ? '漂亮的一刀！' : '厚度不太對…', ACX, AT + 160, 13, cutQ >= 70 ? '#2f7a45' : '#b5352b', 'center', '800');
-    else opText('厚度偏差越小，品質越高', ACX, AT + 160, 12, '#5d7187', 'center', '700');
+    text(L('目標 56', 'Target 56'), lerp(x0, x1, bandC), yy + 42, 10, '#2f7a45', 'center', '800');
+    if (cut) opText(cutQ >= 70 ? L('漂亮的一刀！', 'Clean cut!') : L('厚度不太對…', 'Thickness is off…'), ACX, AT + 160, 13, cutQ >= 70 ? '#2f7a45' : '#b5352b', 'center', '800');
+    else opText(L('厚度偏差越小，品質越高', 'Smaller thickness error, higher quality'), ACX, AT + 160, 12, '#5d7187', 'center', '700');
   };
   o.score = () => cut ? cutQ : 0;
   return o;
@@ -1778,7 +1838,7 @@ function A_slice() {
 
 /* 4. 研磨：拖曳磨亮 */
 function A_polish() {
-  const o = { title: '拖曳研磨墊', tip: '按住並移動，把粗糙表面全部磨亮', limit: 2.9, done: false, t: 0 };
+  const o = { title: L('拖曳研磨墊', 'Drag the polishing pad'), tip: L('按住並移動，把粗糙表面全部磨亮', 'Hold and move to polish every rough spot'), limit: 2.9, done: false, t: 0 };
   const cx = ACX, cy = AT + 102, R = 74, N = 8;
   const cells = [];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -1828,7 +1888,7 @@ function A_polish() {
       drawFace(0, 0, 16, pad.down ? 'work' : 'happy');
       ctx.restore();
     }
-    opText('平坦 ' + Math.round(ratio() * 100) + '%　·　要移動才有效果', ACX, AT + AH - 8, 11, INK, 'center', '800');
+    opText(L('平坦 ', 'Flat ') + Math.round(ratio() * 100) + L('%　·　要移動才有效果', '%  ·  keep moving to polish'), ACX, AT + AH - 8, 11, INK, 'center', '800');
   };
   o.score = () => ratio() * 100;
   return o;
@@ -1836,7 +1896,7 @@ function A_polish() {
 
 /* 5. 氧化：三區溫控 */
 function A_thermal() {
-  const o = { title: '三區溫度維持', tip: '點擊區域或按 1、2、3 加熱 +45°C', limit: 3.0, done: false, t: 0 };
+  const o = { title: L('三區溫度維持', 'Hold 3 zone temperatures'), tip: L('點擊區域或按 1、2、3 加熱 +45°C', 'Click a zone or press 1 / 2 / 3 to heat +45°C'), limit: 3.0, done: false, t: 0 };
   const zones = [0, 1, 2].map(() => ({ t: rand(990, 1010), decay: rand(18, 26), good: 0, heat: 0 }));
   const xs = [AL + 48, AL + 171, AL + 294], w = 92, y = AT + 48, h = 104;
   const inRange = (z) => z.t >= 970 && z.t <= 1030;
@@ -1857,15 +1917,15 @@ function A_thermal() {
     zones.forEach((z, i) => {
       const ok = inRange(z);
       fillRR(xs[i], y, w, h, 12, ok ? '#fff4c9' : '#e9f2fa', ok ? '#2f9e57' : '#8aa0b2', 2.5);
-      text('區 ' + (i + 1), xs[i] + 13, y + 14, 10, '#5d7187', 'left', '800');
+      text(L('區 ', 'Zone ') + (i + 1), xs[i] + 13, y + 14, 10, '#5d7187', 'left', '800');
       text(Math.round(z.t) + '°', xs[i] + w / 2, y + 40, 21, ok ? '#2f7a45' : '#b5352b', 'center', '900');
       const barY = y + 62;
       fillRR(xs[i] + 12, barY, w - 24, 8, 4, '#d7e1e9');
       fillRR(xs[i] + 12, barY, (w - 24) * clamp((z.t - 900) / 220, 0, 1), 8, 4, ok ? '#3ec96b' : '#e85252');
       for (let k = 0; k < 3; k++) drawFlame(xs[i] + 20 + k * 22, y + h - 10, 0.36 + z.heat * 0.2, sceneT * 2 + k + i, z.heat > 0.4);
-      text('達標 ' + Math.round(z.good / Math.max(0.01, o.t) * 100) + '%', xs[i] + w / 2, y + h - 22, 9, '#5d7187', 'center', '700');
+      text(L('達標 ', 'On target ') + Math.round(z.good / Math.max(0.01, o.t) * 100) + '%', xs[i] + w / 2, y + h - 22, 9, '#5d7187', 'center', '700');
     });
-    opText('目標 970〜1030°C　·　三區都要顧', ACX, AT + AH - 6, 11, INK, 'center', '800');
+    opText(L('目標 970〜1030°C　·　三區都要顧', 'Target 970–1030°C  ·  watch all three zones'), ACX, AT + AH - 6, 11, INK, 'center', '800');
   };
   o.score = () => {
     const g = zones.reduce((a, z) => a + z.good / Math.max(0.01, o.t), 0) / 3;
@@ -1876,7 +1936,7 @@ function A_thermal() {
 
 /* 6. 塗佈：連點加速 */
 function A_coating() {
-  const o = { title: '連點提高轉速', tip: '快速點擊／按空白鍵，維持 2600〜3400 rpm', limit: 2.6, done: false, t: 0 };
+  const o = { title: L('連點提高轉速', 'Tap to raise the spin speed'), tip: L('快速點擊／按空白鍵，維持 2600〜3400 rpm', 'Tap fast / press Space to hold 2600–3400 rpm'), limit: 2.6, done: false, t: 0 };
   let spin = 1400, goodT = 0, lastClick = 0;
   const targetMin = 2600, targetMax = 3400;
   const add = () => { spin = Math.min(4300, spin + 520); lastClick = o.t; Sfx.beep(360 + spin * 0.09, 0.03, 'sine', 0.05, 500 + spin * 0.1); };
@@ -1899,16 +1959,16 @@ function A_coating() {
     text(Math.round(spin) + ' rpm', cx, cy, 14, good ? '#2f7a45' : '#b5352b', 'center', '900', '#ffffff', 3);
     const gx = AL + 230, gy = AT + 32, gw = 146, gh = 120;
     fillRR(gx, gy, gw, gh, 14, '#eef5fb', INK, 2);
-    text('轉速表', gx + gw / 2, gy + 18, 11, '#5d7187', 'center', '800');
+    text(L('轉速表', 'Spin speed'), gx + gw / 2, gy + 18, 11, '#5d7187', 'center', '800');
     const top = gy + 34, bottom = gy + gh - 18;
     fillRR(gx + 22, top, 30, bottom - top, 8, '#e1e9f1');
     const y1 = bottom - targetMax / 4300 * (bottom - top), y2 = bottom - targetMin / 4300 * (bottom - top);
     fillRR(gx + 22, y1, 30, y2 - y1, 8, '#54d47a', '#2f9e57', 1);
     const yy = bottom - spin / 4300 * (bottom - top);
     ctx.fillStyle = good ? '#2f7a45' : '#e85252'; ctx.fillRect(gx + 16, yy - 2, 42, 4);
-    text('2600〜3400', gx + 108, gy + 56, 9, '#2f7a45', 'center', '800');
-    text('目標', gx + 108, gy + 72, 9, '#6a7f93', 'center', '700');
-    text('快速連點！', ACX, AT + AH - 7, 11, good ? '#2f7a45' : INK, 'center', '900');
+    text(L('2600〜3400', '2600–3400'), gx + 108, gy + 56, 9, '#2f7a45', 'center', '800');
+    text(L('目標', 'Target'), gx + 108, gy + 72, 9, '#6a7f93', 'center', '700');
+    text(L('快速連點！', 'Tap fast!'), ACX, AT + AH - 7, 11, good ? '#2f7a45' : INK, 'center', '900');
   };
   o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
   return o;
@@ -1916,7 +1976,7 @@ function A_coating() {
 
 /* 7. 曝光：拖曳對準 */
 function A_exposure() {
-  const o = { title: '拖曳光罩對準', tip: '把紫框上的白色十字（光罩）對到深藍十字（晶圓），完成時誤差越小越好', limit: 3.0, done: false, t: 0 };
+  const o = { title: L('拖曳光罩對準', 'Drag the mask into alignment'), tip: L('把紫框上的白色十字（光罩）對到深藍十字（晶圓），完成時誤差越小越好', 'Align the white mask crosses to the dark blue wafer crosses'), limit: 3.0, done: false, t: 0 };
   const cx = AL + 118, cy = AT + 98;
   let ox = 0, oy = 0, drag = false, lx = 0, ly = 0, hold = 0;
   // 初始偏移至少 20，避免一開局就自動完成。
@@ -1969,10 +2029,10 @@ function A_exposure() {
     const err = Math.round(errOf());
     const ex = AL + 244;
     fillRR(ex, AT + 34, 164, 118, 12, '#f3fbff', '#8fa8bd', 2);
-    text('對準誤差', ex + 82, AT + 52, 11, '#5d7187', 'center', '800');
+    text(L('對準誤差', 'Overlay error'), ex + 82, AT + 52, 11, '#5d7187', 'center', '800');
     text(err + ' nm', ex + 82, AT + 86, 27, err < 12 ? '#2f7a45' : err < 26 ? '#b57a12' : '#b5352b', 'center', '900');
-    text(err < 7 ? '保持住！' : '拖曳紫框微調', ex + 82, AT + 118, 11, '#5d7187', 'center', '700');
-    text('深藍十字＝晶圓記號　紫框白十字＝光罩', ACX, AT + AH - 7, 10, '#41586f', 'center', '700');
+    text(err < 7 ? L('保持住！', 'Hold it!') : L('拖曳紫框微調', 'Drag the purple frame'), ex + 82, AT + 118, 11, '#5d7187', 'center', '700');
+    text(L('深藍十字＝晶圓記號　紫框白十字＝光罩', 'Dark blue = wafer marks   White on purple = mask'), ACX, AT + AH - 7, 10, '#41586f', 'center', '700');
   };
   // 以完成當下的誤差計分，而不是過程中曾達到的最小誤差。
   o.score = () => clamp(100 - errOf() * 3.5, 0, 100);
@@ -1981,7 +2041,7 @@ function A_exposure() {
 
 /* 8. 蝕刻：按住挖、放開停 */
 function A_etch() {
-  const o = { title: '挖到綠色深度線', tip: '按住滑鼠／空白鍵挖掘，到線就放開！', limit: 3.0, done: false, t: 0 };
+  const o = { title: L('挖到綠色深度線', 'Etch to the green depth line'), tip: L('按住滑鼠／空白鍵挖掘，到線就放開！', 'Hold mouse / Space to etch, release at the line!'), limit: 3.0, done: false, t: 0 };
   let depth = 0, holding = false, target = 118, released = false;
   const x0 = AL + 58, x1 = AL + AW - 58, surf = AT + 40, maxD = 148;
   o.down = () => { holding = true; };
@@ -2009,11 +2069,11 @@ function A_etch() {
     ctx.restore();
     ctx.save(); ctx.setLineDash([7, 5]); ctx.strokeStyle = '#2f9e57'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(x0, surf + target); ctx.lineTo(x1, surf + target); ctx.stroke(); ctx.restore();
-    text('目標深度', x1 - 4, surf + target - 10, 10, '#2f7a45', 'right', '900');
+    text(L('目標深度', 'Target depth'), x1 - 4, surf + target - 10, 10, '#2f7a45', 'right', '900');
     text(Math.round(depth) + ' px', gx + hw + 8, surf + depth - 2, 10, INK, 'left', '900');
-    if (!holding) text('按住開始挖', gx, surf + 104, 11, '#41586f', 'center', '800');
-    else text('挖！到線放開', gx, surf + 104, 11, '#b5352b', 'center', '900');
-    text(released ? '停止深度 ' + Math.round(depth) : '綠色虛線＝目標', ACX, AT + AH - 6, 10, '#41586f', 'center', '700');
+    if (!holding) text(L('按住開始挖', 'Hold to etch'), gx, surf + 104, 11, '#41586f', 'center', '800');
+    else text(L('挖！到線放開', 'Etching! Release at the line'), gx, surf + 104, 11, '#b5352b', 'center', '900');
+    text(released ? L('停止深度 ', 'Stopped at ') + Math.round(depth) : L('綠色虛線＝目標', 'Green dashed line = target'), ACX, AT + AH - 6, 10, '#41586f', 'center', '700');
   };
   o.score = () => {
     const err = Math.abs(depth - target);
@@ -2025,7 +2085,7 @@ function A_etch() {
 
 /* 9. 植入：打亮格 */
 function A_implant() {
-  const o = { title: '精準打中綠色開窗', tip: '點擊亮起的格子，或按 1〜6 選格，共 5 次', limit: 2.8, done: false, t: 0 };
+  const o = { title: L('精準打中綠色開窗', 'Hit the open green windows'), tip: L('點擊亮起的格子，或按 1〜6 選格，共 5 次', 'Click the lit cell, or press 1–6 to pick a cell. 5 hits'), limit: 2.8, done: false, t: 0 };
   let lit = randi(0, 5), cellT = 0, hits = 0, misses = 0;
   const cols = 3, rows = 2, cw = 76, ch = 54, gx = AL + 120, gy = AT + 48;
   const center = (i) => ({ x: gx + (i % cols) * cw + cw / 2 - 5, y: gy + Math.floor(i / cols) * ch + ch / 2 - 2 });
@@ -2041,7 +2101,7 @@ function A_implant() {
           if (hits >= 5) o.done = true; else nextLit();
         } else {
           misses++; Sfx.bad();
-          FX.text(c.x, c.y, '浪費！', '#ffb0a0', 12);
+          FX.text(c.x, c.y, L('浪費！', 'Wasted!'), '#ffb0a0', 12);
         }
         return;
       }
@@ -2063,13 +2123,13 @@ function A_implant() {
       const c = center(i);
       const on = i === lit;
       fillRR(c.x - cw / 2 + 5, c.y - ch / 2 + 5, cw - 10, ch - 10, 9, on ? '#c8ffe0' : '#ef8a7a', on ? '#2f9e57' : '#a84438', 2.5);
-      text(on ? '開窗' : '保護層', c.x, c.y - 6, 9, on ? '#2f7a45' : '#7a2a20', 'center', '800');
+      text(on ? L('開窗', 'Open') : L('保護層', 'Masked'), c.x, c.y - 6, 9, on ? '#2f7a45' : '#7a2a20', 'center', '800');
       if (on) {
         ctx.save(); ctx.globalAlpha = 0.3 + Math.sin(sceneT * 12) * 0.1;
         fillRR(c.x - cw / 2 + 2, c.y - ch / 2 + 2, cw - 4, ch - 4, 10, '#7dffb0'); ctx.restore();
       }
     }
-    text('命中 ' + hits + '/5　·　浪費 ' + misses, ACX, AT + AH - 6, 11, misses ? '#b5352b' : '#2f7a45', 'center', '800');
+    text(L('命中 ', 'Hits ') + hits + L('/5　·　浪費 ', '/5  ·  Wasted ') + misses, ACX, AT + AH - 6, 11, misses ? '#b5352b' : '#2f7a45', 'center', '800');
   };
   o.score = () => clamp(hits / 5 * 100 - misses * 12, 0, 100);
   return o;
@@ -2077,7 +2137,7 @@ function A_implant() {
 
 /* 10. 檢測：找出缺陷 */
 function A_inspect() {
-  const o = { title: '找出缺陷晶粒', tip: '點擊有黑點、刮痕、變色或缺線的晶粒', limit: 3.0, done: false, t: 0 };
+  const o = { title: L('找出缺陷晶粒', 'Find the bad die'), tip: L('點擊有黑點、刮痕、變色或缺線的晶粒', 'Click the die with a particle, scratch, discoloration or missing lines'), limit: 3.0, done: false, t: 0 };
   let round = 0, correct = 0, mistakes = 0;
   const types = ['particle', 'scratch', 'discolor', 'missing'];
   const grid = [];
@@ -2113,7 +2173,7 @@ function A_inspect() {
           if (round >= 2) o.done = true; else newRound();
         } else {
           mistakes++; Sfx.bad();
-          FX.text(g.x, g.y, '這是好的！', '#ffb0a0', 11);
+          FX.text(g.x, g.y, L('這是好的！', 'That one is fine!'), '#ffb0a0', 11);
         }
         return;
       }
@@ -2123,8 +2183,8 @@ function A_inspect() {
   o.update = () => {};
   o.draw = () => {
     for (const g of grid) drawDie(g);
-    text('回合 ' + Math.min(2, round + 1) + '/2　·　找到 ' + correct + '　·　誤判 ' + mistakes, ACX, AT + AH - 6, 10, mistakes ? '#b5352b' : '#2f7a45', 'center', '800');
-    text('黑點・刮痕・變色・缺金色線路', ACX, AT + 20, 10, '#5d7187', 'center', '700');
+    text(L('回合 ', 'Round ') + Math.min(2, round + 1) + L('/2　·　找到 ', '/2  ·  Found ') + correct + L('　·　誤判 ', '  ·  Wrong ') + mistakes, ACX, AT + AH - 6, 10, mistakes ? '#b5352b' : '#2f7a45', 'center', '800');
+    text(L('黑點・刮痕・變色・缺金色線路', 'Dot · scratch · purple · no gold line'), ACX, AT + 20, 10, '#5d7187', 'center', '700');
   };
   o.score = () => clamp(correct * 50 - mistakes * 15, 0, 100);
   return o;
@@ -2132,7 +2192,7 @@ function A_inspect() {
 
 /* 11. 切割：追著黃線 */
 function A_dicing() {
-  const o = { title: '沿著黃線切割', tip: '上下移動滑鼠／手指，讓刀片保持在黃線上', limit: 2.9, done: false, t: 0 };
+  const o = { title: L('沿著黃線切割', 'Cut along the yellow line'), tip: L('上下移動滑鼠／手指，讓刀片保持在黃線上', 'Move mouse / finger up and down to keep the blade on the yellow line'), limit: 2.9, done: false, t: 0 };
   let bladeY = AT + 98, desiredY = AT + 98, goodT = 0, moved = false;
   const x0 = AL + 36, x1 = AL + AW - 36;
   const targetAt = (x) => AT + 98 + Math.sin(o.t * 2.1) * 54 + (x - ACX) * 0.12;
@@ -2165,8 +2225,8 @@ function A_dicing() {
     ctx.save(); ctx.translate(bx, bladeY);
     ctx.beginPath(); ctx.arc(0, 0, 16, 0, TAU); ctx.fillStyle = '#8fd9ff'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
     drawFace(0, 0, 10, 'work'); ctx.restore();
-    text('差 ' + Math.round(Math.abs(bladeY - ty)) + ' px', bx + 34, bladeY - 22, 10, Math.abs(bladeY - ty) <= 12 ? '#2f7a45' : '#b5352b', 'left', '900');
-    text('保持在線上：' + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + AH - 6, 10, INK, 'center', '800');
+    text(L('差 ', 'Off ') + Math.round(Math.abs(bladeY - ty)) + ' px', bx + 34, bladeY - 22, 10, Math.abs(bladeY - ty) <= 12 ? '#2f7a45' : '#b5352b', 'left', '900');
+    text(L('保持在線上：', 'On the line: ') + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + AH - 6, 10, INK, 'center', '800');
   };
   o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
   return o;
@@ -2174,7 +2234,7 @@ function A_dicing() {
 
 /* 12. 封裝測試：判斷合格 */
 function A_package() {
-  const o = { title: '這顆晶片能出貨嗎？', tip: '點 PASS／FAIL，或按 →／←', limit: 3.0, done: false, t: 0 };
+  const o = { title: L('這顆晶片能出貨嗎？', 'Can this chip ship?'), tip: L('點 PASS／FAIL，或按 →／←', 'Click PASS / FAIL, or press → / ←'), limit: 3.0, done: false, t: 0 };
   let v = rand(3.26, 3.35), le = rand(10, 32), te = rand(44, 70), bad = Math.random() < 0.45;
   let answered = false, correct = false;
   if (bad) {
@@ -2190,7 +2250,7 @@ function A_package() {
     correct = pass !== isBad;
     o.done = true;
     if (correct) { Sfx.good(); FX.burst(ACX, AT + 76, ['#8dffa8', '#ffffff'], 12, 130, 'star'); }
-    else { Sfx.bad(); FX.text(ACX, AT + 60, '看錯了！', '#ffb0a0', 16); }
+    else { Sfx.bad(); FX.text(ACX, AT + 60, L('看錯了！', 'Wrong call!'), '#ffb0a0', 16); }
   };
   o.down = () => {};
   o.move = () => {}; o.up = () => {};
@@ -2204,9 +2264,9 @@ function A_package() {
     const cx = AL + 88, cy = AT + 82;
     drawChipIcon(cx, cy, 38);
     const specs = [
-      { name: '電壓', val: v.toFixed(2) + ' V', ok: v >= 3.2 && v <= 3.4, spec: '3.20〜3.40' },
-      { name: '漏電流', val: Math.round(le) + ' µA', ok: le <= 50, spec: '≤50' },
-      { name: '溫度', val: Math.round(te) + ' °C', ok: te <= 85, spec: '≤85' }
+      { name: L('電壓', 'Voltage'), val: v.toFixed(2) + ' V', ok: v >= 3.2 && v <= 3.4, spec: L('3.20〜3.40', '3.20–3.40') },
+      { name: L('漏電流', 'Leakage'), val: Math.round(le) + ' µA', ok: le <= 50, spec: '≤50' },
+      { name: L('溫度', 'Temp'), val: Math.round(te) + ' °C', ok: te <= 85, spec: '≤85' }
     ];
     specs.forEach((s, i) => {
       const y = AT + 26 + i * 40;
@@ -2223,7 +2283,7 @@ function A_package() {
       button('apass', AL + 162, AT + 156, 108, 32, 'PASS ✓', () => choose(true), { color: 'green', size: 13, radius: 9 });
       button('afail', AL + 288, AT + 156, 108, 32, 'FAIL ✗', () => choose(false), { color: 'red', size: 13, radius: 9 });
     } else {
-      text(correct ? '判斷正確！' : '判斷錯誤！', ACX, AT + 172, 14, correct ? '#2f7a45' : '#b5352b', 'center', '900');
+      text(correct ? L('判斷正確！', 'Correct!') : L('判斷錯誤！', 'Wrong!'), ACX, AT + 172, 14, correct ? '#2f7a45' : '#b5352b', 'center', '900');
     }
   };
   o.score = () => (answered && correct ? 100 : 0);
@@ -2274,11 +2334,11 @@ function drawResult() {
   card(230, 34, 500, 432, '#ffffff', INK, 22);
   fillRR(230, 34, 500, 74, 22, st.edge, INK, 3);
   fillRR(230, 84, 500, 24, 0, st.edge);
-  text('班次結束', 252, 70, 15, '#ffffff', 'left', '800', st.deep, 3);
+  text(L('班次結束', 'Shift over'), 252, 70, 15, '#ffffff', 'left', '800', st.deep, 3);
   text(result.def.name, 480, 69, 23, '#ffffff', 'center', '900', st.deep, 5);
   muteButton(902, 10);
 
-  text(result.complete ? '訂單全部完成！' : '訂單沒有出完……', 480, 126, 14, result.complete ? '#2f7a45' : '#b5352b', 'center', '800');
+  text(result.complete ? L('訂單全部完成！', 'All orders shipped!') : L('訂單沒有出完……', 'Orders not finished...'), 480, 126, 14, result.complete ? '#2f7a45' : '#b5352b', 'center', '800');
   text(String(Math.round(result.shown)), 480, 180, 62, st.deep, 'center', '900');
   fillRR(312, 221, 336, 10, 5, '#e4ebf3');
   fillRR(312, 221, 336 * clamp(result.shown / 100, 0, 1), 10, 5, st.edge);
@@ -2289,15 +2349,15 @@ function drawResult() {
     const sc = on ? 1 + Math.sin(Math.min(1, (result.t - (0.55 + i * 0.22)) / 0.22) * Math.PI) * 0.18 : 1;
     drawStar(480 + (i - 1) * 82, 273, 30 * sc, on ? '#ffd83d' : '#e7edf3', on ? '#b78200' : '#b6c3d1');
   }
-  text(result.t > 1.15 ? result.verdict : '結算中……', 480, 324, 18, result.t > 1.15 ? INK : '#8497aa', 'center', '900');
+  text(result.t > 1.15 ? result.verdict : L('結算中……', 'Tallying...'), 480, 324, 18, result.t > 1.15 ? INK : '#8497aa', 'center', '900');
 
   const infoY = 354;
   fillRR(294, infoY, 372, 58, 12, st.soft, st.edge, 1.5);
-  text('出貨 ' + result.served + '/' + result.goal, 318, infoY + 18, 12, '#41586f', 'left', '800');
-  text('平均品質 ' + Math.round(result.avgQ) + '%', 480, infoY + 18, 12, '#41586f', 'center', '800');
-  text('失單 ' + result.expired, 642, infoY + 18, 12, result.expired ? '#b5352b' : '#41586f', 'right', '800');
-  text('剩餘時間 ' + Math.ceil(result.timeLeft) + ' 秒', 318, infoY + 41, 10, '#6b7f92', 'left', '700');
-  text('歷史最佳：' + (store.scores[result.idx] == null ? '—' : fmtScore(store.scores[result.idx]) + ' 分'), 642, infoY + 41, 10, '#6b7f92', 'right', '700');
+  text(L('出貨 ', 'Shipped ') + result.served + '/' + result.goal, 318, infoY + 18, 12, '#41586f', 'left', '800');
+  text(L('平均品質 ', 'Avg quality ') + Math.round(result.avgQ) + '%', 480, infoY + 18, 12, '#41586f', 'center', '800');
+  text(L('失單 ', 'Lost orders ') + result.expired, 642, infoY + 18, 12, result.expired ? '#b5352b' : '#41586f', 'right', '800');
+  text(L('剩餘時間 ', 'Time left ') + Math.ceil(result.timeLeft) + L(' 秒', 's'), 318, infoY + 41, 10, '#6b7f92', 'left', '700');
+  text(L('歷史最佳：', 'Best: ') + (store.scores[result.idx] == null ? L('—', '—') : fmtScore(store.scores[result.idx]) + L(' 分', ' pts')), 642, infoY + 41, 10, '#6b7f92', 'right', '700');
   if (result.record && result.t > 1.2) {
     ctx.save(); ctx.translate(640, 180); ctx.rotate(-0.08);
     fillRR(-48, -14, 96, 28, 9, '#ffd84a', INK, 2);
@@ -2305,9 +2365,9 @@ function drawResult() {
     ctx.restore();
   }
 
-  button('retry', 138, 484, 178, 44, '↻ 再來一次', () => { Sfx.click(); startShift(result.idx); }, { color: 'white', size: 17, radius: 13 });
-  button('map', 340, 484, 150, 44, '班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 13 });
-  const nextLabel = !result.complete ? '回班表' : result.idx >= 2 ? '🏆 最終成績' : '下一班 ▶';
+  button('retry', 138, 484, 178, 44, L('↻ 再來一次', '↻ Retry'), () => { Sfx.click(); startShift(result.idx); }, { color: 'white', size: 17, radius: 13 });
+  button('map', 340, 484, 150, 44, L('班表', 'Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 13 });
+  const nextLabel = !result.complete ? L('回班表', 'Back to Shifts') : result.idx >= 2 ? L('🏆 最終成績', '🏆 Final Results') : L('下一班 ▶', 'Next Shift ▶');
   button('next', 514, 480, 244, 48, nextLabel, () => { Sfx.click(); resultNext(); }, { color: result.complete ? 'yellow' : 'white', size: 19, radius: 14 });
 }
 function resultNext() {
@@ -2356,14 +2416,14 @@ function drawFinalWafer(cx, cy, r, ratio) {
 }
 function drawFinal() {
   drawBackdrop({ top: '#f5fff7', bottom: '#bfe9c9' });
-  text('🏆 最終成績', 480, 40, 30, '#ffffff', 'center', '900', '#17692c', 8);
-  button('home', 14, 12, 104, 34, '← 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
+  text(L('🏆 最終成績', '🏆 Final Results'), 480, 40, 30, '#ffffff', 'center', '900', '#17692c', 8);
+  button('home', 14, 12, 104, 34, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
   muteButton(902, 10);
   if (!finalData || !allDone()) {
     card(280, 170, 400, 180, '#fff', INK, 18);
-    text('尚未完成三個班次', 480, 230, 24, INK, 'center', '900');
-    text('先回到班表，把早班、中班、夜班都完成吧！', 480, 272, 16, '#546b82', 'center', '700');
-    button('map', 390, 300, 180, 42, '◀ 回班表', () => { Sfx.click(); backToMap(); }, { color: 'yellow', size: 17 });
+    text(L('尚未完成三個班次', 'Not all three shifts are cleared'), 480, 230, 24, INK, 'center', '900');
+    text(L('先回到班表，把早班、中班、夜班都完成吧！', 'Go back and clear the Morning, Day and Night shifts first!'), 480, 272, 16, '#546b82', 'center', '700');
+    button('map', 390, 300, 180, 42, L('◀ 回班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'yellow', size: 17 });
     return;
   }
   const avg = finalData.avg;
@@ -2371,16 +2431,16 @@ function drawFinal() {
   const totalStars = store.scores.reduce((a, s) => a + starsOf(s), 0);
   card(38, 74, 408, 392, '#ffffff', INK, 20);
   card(460, 74, 462, 392, '#ffffff', INK, 20);
-  text('綜合良率', 72, 108, 15, '#5c738a', 'left', '800');
+  text(L('綜合良率', 'Overall yield'), 72, 108, 15, '#5c738a', 'left', '800');
   text(avg.toFixed(1) + '%', 72, 156, 46, '#17692c', 'left', '900');
   const gradeColors = { S: '#ffcf3d', A: '#63d98a', B: '#5eb8f0', C: '#f0a95e', D: '#e46a63' };
   fillRR(364, 96, 56, 56, 15, gradeColors[grade], INK, 3);
   text(grade, 392, 124, 32, '#ffffff', 'center', '900', 'rgba(43,58,85,.55)', 3);
   drawFinalWafer(240, 296, 104, avg / 100);
-  text('★ ' + totalStars + ' / 9 顆星', 240, 424, 17, '#3f5d48', 'center', '900');
-  text('晶粒綠色＝良品　紅色＝不良品', 240, 448, 11, '#70857a', 'center', '600');
+  text('★ ' + totalStars + L(' / 9 顆星', ' / 9 stars'), 240, 424, 17, '#3f5d48', 'center', '900');
+  text(L('晶粒綠色＝良品　紅色＝不良品', 'Green dies = good   Red dies = defective'), 240, 448, 11, '#70857a', 'center', '600');
 
-  text('三個班次成績', 492, 106, 16, '#41586f', 'left', '900');
+  text(L('三個班次成績', 'Shift scores'), 492, 106, 16, '#41586f', 'left', '900');
   SHIFTS.forEach((sh, i) => {
     const x = 508 + i * 130;
     const v = clamp(store.scores[i] || 0, 0, 100);
@@ -2394,10 +2454,10 @@ function drawFinal() {
     for (let k = 0; k < 3; k++) drawStar(x + 30 + k * 18, 412, 6.5, k < sn ? '#ffd83d' : '#dbe5ee', k < sn ? '#a87900' : '#b6c3d1');
   });
   wrapText(verdictOf(avg), 492, 432, 400, 13, 17, '#2b3a55', '700');
-  text('歷史最佳綜合良率：' + finalData.best.toFixed(1) + '%' + (finalData.newBest ? '　新紀錄！' : ''), 492, 454, 10, '#4f6a53', 'left', '800');
+  text(L('歷史最佳綜合良率：', 'Best overall yield: ') + finalData.best.toFixed(1) + '%' + (finalData.newBest ? L('　新紀錄！', '  New record!') : ''), 492, 454, 10, '#4f6a53', 'left', '800');
 
-  button('map', 236, 490, 170, 40, '◀ 班表', () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
-  const label = finalData.confirm ? '⚠ 再按一次重新挑戰' : '↻ 重新挑戰三班';
+  button('map', 236, 490, 170, 40, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
+  const label = finalData.confirm ? L('⚠ 再按一次重新挑戰', '⚠ Click again to restart') : L('↻ 重新挑戰三班', '↻ Replay all shifts');
   button('restart', 434, 484, 300, 48, label, () => {
     if (!finalData.confirm) { finalData.confirm = true; Sfx.warn(); return; }
     Sfx.click();
@@ -2438,7 +2498,7 @@ function kitchenE() {
   if (!shift || shift.action || shift.phase !== 'play') return;
   const near = nearestInteract();
   if (near) interact(near.kind, near.idx);
-  else { say('先靠近工作站或原料區，再按 E', '#ffd0a0'); Sfx.bad(); }
+  else { say(L('先靠近工作站或原料區，再按 E', 'Get close to a station or the Raw Sand, then press E'), '#ffd0a0'); Sfx.bad(); }
 }
 function onDown(x, y) {
   if (hitButtons(x, y)) return;
@@ -2561,9 +2621,9 @@ function draw() {
 function drawCrash(err) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = 'rgba(20,30,45,.92)'; ctx.fillRect(0, 0, W, H);
-  text('遊戲發生錯誤', 480, 220, 28, '#ffb0a0', 'center', '900');
+  text(L('遊戲發生錯誤', 'Something went wrong'), 480, 220, 28, '#ffb0a0', 'center', '900');
   text(String((err && err.message) || err).slice(0, 80), 480, 262, 13, '#ffffff', 'center', '600');
-  text('按 F5 重新載入，或回報此訊息。', 480, 298, 14, '#b9cee0', 'center', '700');
+  text(L('按 F5 重新載入，或回報此訊息。', 'Press F5 to reload, or report this message.'), 480, 298, 14, '#b9cee0', 'center', '700');
 }
 let lastFrame = performance.now();
 function frame(now) {
