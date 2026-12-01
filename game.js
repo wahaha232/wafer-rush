@@ -1022,7 +1022,7 @@ function startShift(i, testMode) {
     served: 0, expired: 0, deliveries: [],
     order: null,
     player: { x: 480, y: 340, tx: 480, ty: 340, slide: 0, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
-    wafer: null, action: null, pending: null, target: null,
+    wafer: null, action: null, pending: null, target: null, touchE: false, touchBtn: null,
     paused: false, msg: L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), msgT: 3, msgColor: '#ffffff',
     eventT: 30 - curShift * 3, eventWarn: false,
     lastWarn: 999, orderWarn: 999,
@@ -1483,12 +1483,32 @@ function drawShift() {
   FX.drawWorld();
   if (shift.action) drawActionPanel();
   drawShiftHUD();
+  drawTouchControls();
   if (shift.phase === 'prep') drawPrepOverlay();
   if (shift.phase === 'done') drawDoneOverlay();
   if (shift.paused) {
     BTNS.length = 0;
     drawPauseOverlay();
   }
+}
+
+/* 觸控裝置：右側一顆大「互動」按鈕（等同 E），支援長按（給之後的按住修理使用）。
+   按鈕尺寸換算成至少 44 CSS px。 */
+let touchMode = ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
+function uiScale() { const r = canvas.getBoundingClientRect(); return r.width ? W / r.width : 1; }
+function touchRadius() { return clamp(30 * uiScale(), 34, 64); }
+function drawTouchControls() {
+  if (!shift) return;
+  if (!touchMode || shift.phase !== 'play' || shift.paused || shift.card != null || shift.action) { shift.touchBtn = null; return; }
+  const r = touchRadius(), cx = W - r - 14, cy = 285;
+  shift.touchBtn = { x: cx, y: cy, r };
+  ctx.save();
+  ctx.globalAlpha = shift.touchE ? 0.95 : 0.82;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU);
+  ctx.fillStyle = '#ffe16b'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.restore();
+  text(L('互動', 'Use'), cx, cy - r * 0.12, Math.min(20, r * 0.5), INK, 'center', '900');
+  text('E', cx, cy + r * 0.52, Math.min(14, r * 0.32), '#6b5a1e', 'center', '800');
 }
 
 function drawKitchen() {
@@ -2713,6 +2733,11 @@ function onDown(x, y) {
   if (scene === 'MAP') { mapHit(x, y); return; }
   if (scene === 'PLAY' && shift) {
     if (shift.paused || shift.phase === 'prep' || shift.phase === 'done') return;
+    if (shift.touchBtn && Math.hypot(x - shift.touchBtn.x, y - shift.touchBtn.y) <= shift.touchBtn.r + 4) {
+      shift.touchE = true;
+      kitchenE();
+      return;
+    }
     if (shift.action) {
       if (shift.action.down) shift.action.down(x, y);
       return;
@@ -2722,12 +2747,14 @@ function onDown(x, y) {
 }
 function onMove(x, y) {
   if (scene !== 'PLAY' || !shift || shift.paused) return;
+  if (shift.touchE) return;
   if (shift.action) { if (shift.action.move) shift.action.move(x, y); return; }
   if (pointer.down && !shift.pending && shift.phase === 'play') {
     shift.target = { x: clamp(x, 42, 918), y: clamp(y, 100, 518) };
   }
 }
 function onUp(x, y) {
+  if (shift) shift.touchE = false;
   if (scene === 'PLAY' && shift && !shift.paused && shift.action && shift.action.up) shift.action.up(x, y);
 }
 function escapeAction() {
@@ -2763,6 +2790,7 @@ function keyUp(k) {
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   ensureAudio();
+  if (e.pointerType === 'touch') touchMode = true;
   const p = toLogical(e.clientX, e.clientY);
   pointer.x = p.x; pointer.y = p.y; pointer.down = true; pointer.id = e.pointerId;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
@@ -2782,6 +2810,7 @@ window.addEventListener('pointerup', (e) => {
 }, { passive: true });
 window.addEventListener('pointercancel', () => {
   pointer.down = false;
+  if (shift) shift.touchE = false;
   if (scene === 'PLAY' && shift && shift.action && shift.action.up) shift.action.up(pointer.x, pointer.y);
 });
 
@@ -2989,6 +3018,30 @@ function machineTest() {
   goScene('MAP'); shift = null;
   return errs;
 }
+function touchTest() {
+  // 觸控：大按鈕要出現、至少 44 CSS px，按下去要能互動並保有長按狀態。
+  const errs = [];
+  const prev = touchMode;
+  try {
+    touchMode = true;
+    startShift(0, true);
+    shift.player.x = SOURCE.approachX; shift.player.y = SOURCE.y;
+    draw();
+    const b = shift.touchBtn;
+    if (!b) errs.push('touch button missing');
+    else {
+      const scale = W / Math.max(1, canvas.getBoundingClientRect().width);
+      if ((b.r * 2) / scale < 44) errs.push('touch button smaller than 44 css px');
+      onDown(b.x, b.y);
+      if (!shift.wafer) errs.push('touch button did not interact');
+      if (!shift.touchE) errs.push('touch hold state not set');
+    }
+  } catch (e) { errs.push('exception: ' + e.message); }
+  touchMode = prev;
+  shift = null;
+  goScene('MAP');
+  return errs;
+}
 function navTest() {
   store.scores = new Array(3).fill(null);
   result = null; shift = null;
@@ -3059,6 +3112,10 @@ function runSelfTest() {
   const mt = machineTest();
   out.checks.machines = mt.length === 0;
   if (mt.length) out.errors.push(...mt.map((e) => 'machine: ' + e));
+  // touch controls
+  const tt = touchTest();
+  out.checks.touch = tt.length === 0;
+  if (tt.length) out.errors.push(...tt.map((e) => 'touch: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3082,7 +3139,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.touch;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
