@@ -647,7 +647,7 @@ const SHIFTS = [
   },
   {
     name: L('夜班・趕出貨', 'Night · Rush Order'), short: L('夜班', 'Night'), stage: 3, icon: '📦',
-    goal: 4, time: 211, patience: 56,
+    goal: 4, time: 210.5, patience: 56,
     desc: L('最後一班，四片晶片都要出貨。手腳要快，品質也要顧。', 'Final shift: ship all four chips. Be fast, but keep quality up.'),
     focus: L('切開・包裝・品檢：切成小晶片，裝進外殼再測試。', 'Cut, pack & check: cut into chips, put them in cases, then test.')
   }
