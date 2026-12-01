@@ -41,9 +41,9 @@ const TAU = Math.PI * 2;
 const FONT = '"Microsoft JhengHei","Noto Sans TC","PingFang TC",sans-serif';
 const INK = '#2b3a55';
 const STAGES = [
-  { name: L('晶圓基片製造', 'Wafer Substrate'), bg: '#fff1bf', edge: '#e0a800', deep: '#8a6400', soft: '#fffbee', accent: '#f3b400' },
-  { name: L('前段製程・晶圓加工', 'Front-End Processing'), bg: '#d6f0ff', edge: '#2f8fd8', deep: '#15527f', soft: '#f3fbff', accent: '#2f8fd8' },
-  { name: L('後段製程・封裝與測試', 'Back-End: Package & Test'), bg: '#d4f5da', edge: '#2fa24a', deep: '#17692c', soft: '#f4fff6', accent: '#2fa24a' }
+  { name: L('做出晶圓', 'Make the Wafer'), bg: '#fff1bf', edge: '#e0a800', deep: '#8a6400', soft: '#fffbee', accent: '#f3b400' },
+  { name: L('在晶圓上做電路', 'Build the Circuits'), bg: '#d6f0ff', edge: '#2f8fd8', deep: '#15527f', soft: '#f3fbff', accent: '#2f8fd8' },
+  { name: L('切開・包裝・品檢', 'Cut, Pack & Check'), bg: '#d4f5da', edge: '#2fa24a', deep: '#17692c', soft: '#f4fff6', accent: '#2fa24a' }
 ];
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -225,9 +225,9 @@ function gradeOf(score) {
 }
 function verdictOf(score) {
   if (score >= 90) return L('完美！廠長都驚呆了！', 'Perfect! The fab manager is speechless!');
-  if (score >= 75) return L('表現優秀，良率漂亮！', 'Excellent work, great yield!');
+  if (score >= 75) return L('表現優秀，好晶片好多！', 'Excellent work, lots of good chips!');
   if (score >= 60) return L('合格過關！', 'Passed!');
-  if (score >= 40) return L('勉強可用……良率堪憂。', 'Barely usable... yield is shaky.');
+  if (score >= 40) return L('勉強可用……壞晶片有點多。', 'Barely OK... quite a few bad chips.');
   return L('整批報廢……再試一次吧！', 'Whole batch scrapped... try again!');
 }
 function allDone() { return store.scores.every((s) => s !== null); }
@@ -592,36 +592,36 @@ const SHIFTS = [
   {
     name: L('早班・暖機', 'Morning · Warm-up'), short: L('早班', 'Morning'), stage: 1, icon: '🏜️',
     goal: 2, time: 150, patience: 82,
-    desc: L('先熟悉 12 道工序。把第一批晶片準時送到出貨台。', 'Learn the 12 steps and ship your first chips on time.'),
-    focus: L('晶圓基片製造：純化、長晶、切片、研磨。', 'Wafer substrate: purification, crystal growth, slicing, polishing.')
+    desc: L('先熟悉 12 個步驟，把第一批晶片準時送到出貨台。', 'Learn the 12 steps and ship your first chips on time.'),
+    focus: L('做出晶圓：洗沙子、拉晶棒、切薄片、磨成鏡面。', 'Make the wafer: wash sand, pull a crystal, slice, polish.')
   },
   {
     name: L('中班・量產', 'Day · Mass Run'), short: L('中班', 'Day'), stage: 2, icon: '⚙️',
     goal: 3, time: 170, patience: 68,
     desc: L('訂單變多、客人耐心變短。保持品質，也保持節奏。', 'More orders, less patience. Keep both quality and pace.'),
-    focus: L('前段製程：氧化、塗佈、曝光、蝕刻、植入、檢測。', 'Front-end: oxidation, coating, lithography, etching, implant, inspection.')
+    focus: L('在晶圓上做電路：長保護膜、塗感光膠、照光印電路、挖出線路、打入原子、找瑕疵。', 'Build the circuits: grow a film, coat, print with light, carve, add atoms, find flaws.')
   },
   {
     name: L('夜班・趕出貨', 'Night · Rush Order'), short: L('夜班', 'Night'), stage: 3, icon: '📦',
     goal: 4, time: 190, patience: 56,
-    desc: L('最後一班，四片晶片都要出貨。手腳要快，良率也要顧。', 'Final shift: ship all four chips. Be fast, mind the yield.'),
-    focus: L('後段製程：切割、封裝與最終測試。', 'Back-end: dicing, packaging and final test.')
+    desc: L('最後一班，四片晶片都要出貨。手腳要快，品質也要顧。', 'Final shift: ship all four chips. Be fast, but keep quality up.'),
+    focus: L('切開・包裝・品檢：切成小晶片，裝進外殼再測試。', 'Cut, pack & check: cut into chips, put them in cases, then test.')
   }
 ];
 
 const STATIONS = [
-  { name: L('矽砂純化', 'Purify Sand'), real: L('矽砂提煉', 'Silicon Refining'), icon: 'sand', stage: 1, action: 'purify', tip: L('石英砂純化到 11 個 9，才能做電子級矽。', 'Quartz sand is refined to 11 nines to become electronic-grade silicon.') },
-  { name: L('長晶', 'Crystal Growth'), real: L('柴氏長晶法', 'Czochralski Process'), icon: 'crystal', stage: 1, action: 'crystal', tip: L('1420°C 熔融矽，拉速決定晶棒粗細。', 'Molten silicon at 1420°C; pull speed sets the ingot diameter.') },
-  { name: L('切片', 'Slicing'), real: L('晶圓切片', 'Wafer Slicing'), icon: 'saw', stage: 1, action: 'slice', tip: L('鑽石線鋸把晶棒切成薄片。', 'A diamond wire saw slices the ingot into thin wafers.') },
-  { name: L('研磨拋光', 'Polishing'), real: L('研磨與 CMP', 'Grinding & CMP'), icon: 'polish', stage: 1, action: 'polish', tip: L('磨平切割損傷，表面要像鏡子。', 'Grind away saw damage until the surface is a mirror.') },
-  { name: L('氧化沉積', 'Oxidation'), real: L('氧化與薄膜沉積', 'Oxidation & CVD'), icon: 'oven', stage: 2, action: 'thermal', tip: L('溫度均勻，薄膜厚度才會均勻。', 'Even temperature gives an even film thickness.') },
-  { name: L('光阻塗佈', 'Coating'), real: L('光阻塗佈', 'Resist Coating'), icon: 'drop', stage: 2, action: 'coating', tip: L('滴在中心，高速旋轉鋪成薄膜。', 'Drop resist in the center and spin it into a thin film.') },
-  { name: L('光刻曝光', 'Lithography'), real: L('光刻曝光', 'Lithography'), icon: 'mask', stage: 2, action: 'exposure', tip: L('光罩對準誤差可能只有幾奈米。', 'Mask alignment error may be only a few nanometers.') },
-  { name: L('蝕刻', 'Etching'), real: L('蝕刻', 'Etching'), icon: 'etch', stage: 2, action: 'etch', tip: L('把沒被保護的材料精準移除。', 'Precisely remove the material that is not protected.') },
-  { name: L('離子植入', 'Ion Implant'), real: L('離子植入', 'Ion Implant'), icon: 'ion', stage: 2, action: 'implant', tip: L('劑量恰到好處，導電特性才正確。', 'Only the right dose gives the right electrical behavior.') },
-  { name: L('晶圓檢測', 'Inspection'), real: L('晶圓檢測', 'Inspection'), icon: 'scan', stage: 2, action: 'inspect', tip: L('及早找出微粒、刮痕與圖案缺陷。', 'Catch particles, scratches and pattern defects early.') },
-  { name: L('晶圓切割', 'Dicing'), real: L('晶圓切割', 'Dicing'), icon: 'blade', stage: 3, action: 'dicing', tip: L('沿切割道把晶圓切成獨立晶粒。', 'Cut along the scribe lines to separate the dies.') },
-  { name: L('封裝測試', 'Pack & Test'), real: L('封裝與測試', 'Packaging & Test'), icon: 'box', stage: 3, action: 'package', tip: L('符合規格的良品才能出貨。', 'Only chips that meet spec can ship.') }
+  { name: L('洗沙子', 'Wash Sand'), real: L('矽純化', 'Purify silicon'), icon: 'sand', stage: 1, action: 'purify', tip: L('把沙子裡的髒東西洗掉，矽要非常非常純才能做晶片。', 'Wash out the dirt. Silicon must be super pure to make chips.') },
+  { name: L('拉晶棒', 'Pull Crystal'), real: L('長晶', 'Crystal growth'), icon: 'crystal', stage: 1, action: 'crystal', tip: L('把熔化的矽像拉麥芽糖一樣慢慢往上拉，變成一根大晶棒。', 'Slowly pull melted silicon up, like stretching taffy, into a big crystal rod.') },
+  { name: L('切薄片', 'Slice'), real: L('晶圓切片', 'Wafer slicing'), icon: 'saw', stage: 1, action: 'slice', tip: L('把晶棒切成像餅乾一樣的薄片，這一片就叫「晶圓」。', 'Slice the rod into thin discs like crackers. Each disc is called a wafer.') },
+  { name: L('磨成鏡面', 'Polish'), real: L('研磨拋光', 'Polishing'), icon: 'polish', stage: 1, action: 'polish', tip: L('把表面磨得比鏡子還平，電路才畫得上去。', 'Polish it flatter than a mirror so circuits can be drawn on it.') },
+  { name: L('長保護膜', 'Grow Film'), real: L('氧化', 'Oxidation'), icon: 'oven', stage: 2, action: 'thermal', tip: L('放進高溫爐，讓表面長出一層薄薄的保護膜。', 'Bake it in a hot oven so a thin protective film grows on top.') },
+  { name: L('塗感光膠', 'Coat'), real: L('光阻塗佈', 'Light-sensitive coat'), icon: 'drop', stage: 2, action: 'coating', tip: L('在中間滴一滴「照到光會變化」的膠，再快速旋轉把它甩平。', 'Drop light-sensitive goo in the middle and spin it flat.') },
+  { name: L('照光印電路', 'Print Circuit'), real: L('曝光', 'Light printing'), icon: 'mask', stage: 2, action: 'exposure', tip: L('像洗照片一樣，用光把電路圖案印上去，位置要對得很準。', 'Like developing a photo, light prints the circuit. Line it up exactly.') },
+  { name: L('挖出線路', 'Carve'), real: L('蝕刻', 'Etching'), icon: 'etch', stage: 2, action: 'etch', tip: L('把沒被保護的地方挖掉，留下電路的形狀。', 'Carve away the unprotected parts to leave the circuit shape.') },
+  { name: L('打入原子', 'Add Atoms'), real: L('離子植入', 'Doping'), icon: 'ion', stage: 2, action: 'implant', tip: L('把特別的原子打進矽裡，矽才能照我們的意思導電。', 'Shoot special atoms into the silicon so it carries electricity the way we want.') },
+  { name: L('找瑕疵', 'Find Flaws'), real: L('檢測', 'Inspection'), icon: 'scan', stage: 2, action: 'inspect', tip: L('用放大鏡檢查有沒有灰塵、刮傷或畫歪的地方。', 'Check with a magnifier for dust, scratches or crooked lines.') },
+  { name: L('切小晶片', 'Cut Chips'), real: L('晶圓切割', 'Dicing'), icon: 'blade', stage: 3, action: 'dicing', tip: L('沿著格線把一整片晶圓切成一顆顆小晶片。', 'Cut along the grid lines to split the wafer into little chips.') },
+  { name: L('包裝品檢', 'Pack & Check'), real: L('封裝測試', 'Packaging & test'), icon: 'box', stage: 3, action: 'package', tip: L('把小晶片裝進外殼，測試合格的才能出貨。', 'Put each chip in a case. Only chips that pass the test can ship.') }
 ];
 STATIONS.forEach((s, i) => {
   s.idx = i;
@@ -843,7 +843,7 @@ function drawTitle() {
   ctx.restore();
   text(L('晶圓製造大作戰！', 'Wafer Rush!'), 480, 66, 47, '#ffffff', 'center', '900', INK, 11);
   text('The Wafer Manufacturing Process', 480, 106, 18, '#2b5d8a', 'center', '700');
-  text(L('連續製程廚房・12 道工序一次跑完', 'One busy fab floor · all 12 steps in one run'), 480, 132, 13, '#3f6b8d', 'center', '700');
+  text(L('從沙子變成晶片的 12 個步驟', 'From sand to chip in 12 steps'), 480, 132, 13, '#3f6b8d', 'center', '700');
   const wy = 246 + Math.sin(t * 2.1) * 7;
   ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = '#ffffff';
   ctx.beginPath(); ctx.arc(480, wy, 104 + Math.sin(t * 2.1) * 3, 0, TAU); ctx.fill(); ctx.restore();
@@ -854,7 +854,7 @@ function drawTitle() {
   }
   const hasProgress = store.scores.some((v) => v !== null);
   button('start', 330, 356, 300, 60, hasProgress ? L('繼續班表 ▶', 'Continue ▶') : L('開始遊戲 ▶', 'Start Game ▶'), () => { Sfx.click(); goScene('MAP'); }, { color: 'yellow', size: 25, radius: 18 });
-  text(L('歷史最佳綜合良率：', 'Best overall yield: ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')), 480, 448, 18, '#214a6b', 'center', '800');
+  text(L('歷史最佳合格率：', 'Best pass rate: ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')), 480, 448, 18, '#214a6b', 'center', '800');
   text(L('完成班次：', 'Shifts cleared: ') + store.scores.filter((v) => v !== null).length + ' / 3', 480, 474, 15, '#3b6b8c', 'center', '700');
   text(L('WASD / 方向鍵移動　·　E / Space 互動　·　M 靜音', 'WASD / Arrows to move  ·  E / Space to interact  ·  M to mute'), 480, 510, 15, '#355d7a', 'center', '700');
   muteButton(902, 10);
@@ -872,7 +872,7 @@ function drawMap() {
   muteButton(902, 10);
   langButton(834, 10);
   speedButton(14, 474, 150, 44);
-  text(L('夜班品質越好，綜合良率越高。每班都要把晶圓走完 12 道工序！', 'Every shift takes each wafer through all 12 steps. Higher quality, higher overall yield!'), 480, 76, 13, '#3d6582', 'center', '700');
+  text(L('每一班都要把晶圓走完 12 個步驟，品質越好，合格率越高！', 'Every shift takes each wafer through all 12 steps. Better quality, higher pass rate!'), 480, 76, 13, '#3d6582', 'center', '700');
 
   const nextIdx = allDone() ? -1 : nextUnfinished();
   SHIFTS.forEach((sh, i) => {
@@ -958,7 +958,7 @@ function drawBriefing() {
   text(L('操作方式', 'Controls'), 340, 238, 17, st.deep, 'left', '900');
   fillRR(332, 228, 4, 22, 2, st.edge);
   wrapText(L('WASD／方向鍵移動，走到工作站按 E／Space 或直接點擊。手上會拿著晶圓，依 STEP 1→12 加工，最後到出貨台交給客人。', 'Move with WASD / arrow keys. At a station press E / Space, or just click it. Carry the wafer through STEP 1→12, then hand it to the customer at Shipping.'), 344, 262, 546, 14, 22, '#41566d', '600');
-  text(L('製程重點', 'Process Focus'), 340, 322, 17, st.deep, 'left', '900');
+  text(L('這班會做什麼', 'What You Will Do'), 340, 322, 17, st.deep, 'left', '900');
   fillRR(332, 312, 4, 22, 2, st.edge);
   wrapText(sh.focus, 344, 346, 546, 13, 20, '#526a80', '600');
 
@@ -1079,7 +1079,7 @@ function finishShift() {
   else if (score >= 90) verdict = L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!');
   else if (score >= 75) verdict = L('表現優秀，產線超順！', 'Excellent, the line ran smoothly!');
   else if (score >= 60) verdict = L('合格收工！', 'Shift passed!');
-  else verdict = L('驚險出貨，良率要再顧。', 'Close call. Watch that yield.');
+  else verdict = L('驚險出貨，品質要再加油。', 'Close call. Work on that quality.');
   result = {
     idx: curShift, def, score, stars: complete ? starsOf(score) : 0, prevBest: prev, record,
     served: shift.served, goal: def.goal, avgQ, expired: shift.expired,
@@ -1333,7 +1333,7 @@ function updateMachines(dt) {
         shift.scrapped++;
         breakCombo(); Sfx.bad(); FX.shakeIt(6);
         FX.burst(s.x, s.y, ['#ff9a8a', '#5b4a4a', '#ffd0c0'], 18, 170);
-        FX.text(s.x, s.y - 50, L('過頭報廢！', 'Over-processed! Scrapped'), '#ffb0a0', 18);
+        FX.text(s.x, s.y - 50, L('放太久，壞掉了！', 'Left too long, ruined!'), '#ffb0a0', 18);
         say(L('晶圓在 STEP ', 'The wafer in STEP ') + (i + 1) + L(' 放太久，報廢了！', ' waited too long and was scrapped!'), '#ffc0b0');
       }
     }
@@ -1349,7 +1349,7 @@ function stationResultFx(step, q) {
   if (q >= 70) Sfx.good(); else Sfx.bad();
   const w = shift.wafer;
   if (w && w.step >= 12) {
-    say(L('12 道工序完成！帶到左側出貨台交付', 'All 12 steps done! Deliver it at Shipping on the left'), '#d4ffc4');
+    say(L('12 個步驟完成！帶到左側出貨台交付', 'All 12 steps done! Deliver it at Shipping on the left'), '#d4ffc4');
     FX.text(480, 210, L('晶圓完成！', 'Wafer done!'), '#ffe16b', 26);
   } else if (w) {
     const nx = STATIONS[w.step];
@@ -1373,11 +1373,11 @@ function interact(kind, idx) {
     FX.burst(SOURCE.x, SOURCE.y - 20, ['#ffe16b', '#ffeaa0', '#ffffff'], 14, 160);
     FX.text(SOURCE.x + 70, SOURCE.y - 30, L('拿到晶圓！', 'Got a wafer!'), '#fff6b0', 18);
     Sfx.good();
-    say(L('先到 STEP 1 矽砂純化，依序完成 12 道工序', 'Go to STEP 1 Purify Sand, then do all 12 steps in order'), '#ffffff');
+    say(L('先到 STEP 1 洗沙子，依序完成 12 個步驟', 'Go to STEP 1 Wash Sand, then do all 12 steps in order'), '#ffffff');
     return;
   }
   if (kind === 'shipping') {
-    if (!held || held.step < 12) { say(L('晶片還沒完成 12 道工序，不能出貨！', 'The chip has not finished all 12 steps yet. It cannot ship!'), '#ffd0a0'); Sfx.bad(); return; }
+    if (!held || held.step < 12) { say(L('晶片還沒完成 12 個步驟，不能出貨！', 'The chip has not finished all 12 steps yet. It cannot ship!'), '#ffd0a0'); Sfx.bad(); return; }
     deliverWafer();
     return;
   }
@@ -1861,6 +1861,8 @@ function drawActionPanel() {
   text('STEP ' + (a.station + 1), APANEL.x + 22, APANEL.y + 28, 13, '#ffffff', 'left', '900', st.deep, 3);
   text(s.name, APANEL.x + 104, APANEL.y + 28, 22, '#ffffff', 'left', '900', st.deep, 5);
   text(s.real, APANEL.x + APANEL.w - 22, APANEL.y + 28, 11, '#ffffff', 'right', '700', st.deep, 2);
+  // 一句白話小知識：讓沒有半導體背景的玩家知道這一步在做什麼
+  text(ellipsisText('💡 ' + s.tip, APANEL.w - 44, 11), APANEL.x + 22, APANEL.y + 47, 11, '#ffffff', 'left', '700', st.deep, 3);
   text(a.title || L('設備操作', 'Operate'), APANEL.x + 22, APANEL.y + 74, 13, st.deep, 'left', '900');
   text(L('動作中・訂單時間仍在跑', 'Order clock still running'), APANEL.x + APANEL.w - 22, APANEL.y + 74, 10, '#b45a3a', 'right', '800');
   ctx.save();
@@ -1913,7 +1915,7 @@ function A_simple() {
 
 /* 1. 純化：點掉雜質 */
 function A_purify() {
-  const o = { title: L('點掉 6 顆雜質', 'Clear 6 impurities'), tip: L('點擊雜質；點到好沙子會扣品質', 'Click impurities. Clicking good sand lowers quality'), limit: 2.8, done: false, t: 0 };
+  const o = { title: L('點掉 6 顆髒東西', 'Click away 6 bits of dirt'), tip: L('點擊髒東西；點到乾淨的沙子會扣品質', 'Click the dirt. Clicking clean sand lowers quality'), limit: 2.8, done: false, t: 0 };
   const targets = [];
   for (let i = 0; i < 6; i++) {
     targets.push({ x: rand(AL + 55, AL + AW - 55), y: rand(AT + 38, AT + AH - 44), a: rand(0, TAU), sp: rand(8, 18), alive: true, r: 16, c: ['#6b4a2f', '#89919d', '#c74b4b'][i % 3] });
@@ -1952,7 +1954,7 @@ function A_purify() {
     ctx.save(); ctx.globalAlpha = 0.6;
     fillRR(AL + 20, AT + 24, AW - 40, AH - 52, 24, '#f2ca62', '#c79c3c', 2);
     ctx.restore();
-    opText(L('砂鍋裡的雜質會亂跑，快點掉牠們！', 'They move. Click fast!'), ACX, AT + 13, 12, '#7a5b15', 'center', '800');
+    opText(L('髒東西會亂跑，快點掉牠們！', 'They move. Click fast!'), ACX, AT + 13, 12, '#7a5b15', 'center', '800');
     for (const q of targets) {
       if (!q.alive) continue;
       ctx.save(); ctx.translate(q.x, q.y);
@@ -2031,9 +2033,9 @@ function A_slice() {
     fillRR(lerp(x0, x1, bandC - bandW / 2), yy - 30, (x1 - x0) * bandW, 60, 8, 'rgba(70,207,116,.6)', '#2f9e57', 1.5);
     const px = lerp(x0, x1, pos);
     ctx.fillStyle = '#e85252'; ctx.fillRect(px - 3, yy - 36, 6, 72);
-    text(L('目標 56', 'Target 56'), lerp(x0, x1, bandC), yy + 42, 10, '#2f7a45', 'center', '800');
+    text(L('目標', 'Target'), lerp(x0, x1, bandC), yy + 42, 10, '#2f7a45', 'center', '800');
     if (cut) opText(cutQ >= 70 ? L('漂亮的一刀！', 'Clean cut!') : L('厚度不太對…', 'Thickness is off…'), ACX, AT + 160, 13, cutQ >= 70 ? '#2f7a45' : '#b5352b', 'center', '800');
-    else opText(L('厚度偏差越小，品質越高', 'Smaller thickness error, higher quality'), ACX, AT + 160, 12, '#5d7187', 'center', '700');
+    else opText(L('切得越剛好，品質越高', 'The closer to the target, the better'), ACX, AT + 160, 12, '#5d7187', 'center', '700');
   };
   o.score = () => cut ? cutQ : 0;
   return o;
@@ -2041,7 +2043,7 @@ function A_slice() {
 
 /* 4. 研磨：拖曳磨亮 */
 function A_polish() {
-  const o = { title: L('拖曳研磨墊', 'Drag the polishing pad'), tip: L('按住並移動，把粗糙表面全部磨亮', 'Hold and move to polish every rough spot'), limit: 2.9, done: false, t: 0 };
+  const o = { title: L('拖著海綿把它擦亮', 'Drag the sponge to polish'), tip: L('按住並移動，把粗糙表面全部磨亮', 'Hold and move to polish every rough spot'), limit: 2.9, done: false, t: 0 };
   const cx = ACX, cy = AT + 102, R = 74, N = 8;
   const cells = [];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -2091,7 +2093,7 @@ function A_polish() {
       drawFace(0, 0, 16, pad.down ? 'work' : 'happy');
       ctx.restore();
     }
-    opText(L('平坦 ', 'Flat ') + Math.round(ratio() * 100) + L('%　·　要移動才有效果', '%  ·  keep moving to polish'), ACX, AT + AH - 8, 11, INK, 'center', '800');
+    opText(L('已擦亮 ', 'Shiny ') + Math.round(ratio() * 100) + L('%　·　要移動才有效果', '%  ·  keep moving to polish'), ACX, AT + AH - 8, 11, INK, 'center', '800');
   };
   o.score = () => ratio() * 100;
   return o;
@@ -2139,7 +2141,7 @@ function A_thermal() {
 
 /* 6. 塗佈：連點加速 */
 function A_coating() {
-  const o = { title: L('連點提高轉速', 'Tap to raise the spin speed'), tip: L('快速點擊／按空白鍵，維持 2600〜3400 rpm', 'Tap fast / press Space to hold 2600–3400 rpm'), limit: 2.6, done: false, t: 0 };
+  const o = { title: L('連點提高轉速', 'Tap to raise the spin speed'), tip: L('快速連點（或按空白鍵），讓轉速停在綠色區域', 'Tap fast (or press Space) to keep the spin in the green'), limit: 2.6, done: false, t: 0 };
   let spin = 1400, goodT = 0, lastClick = 0;
   const targetMin = 2600, targetMax = 3400;
   const add = () => { spin = Math.min(4300, spin + 520); lastClick = o.t; Sfx.beep(360 + spin * 0.09, 0.03, 'sine', 0.05, 500 + spin * 0.1); };
@@ -2159,7 +2161,7 @@ function A_coating() {
     ctx.fillStyle = good ? '#9be88a' : '#b8e99a';
     ctx.beginPath(); ctx.arc(cx, cy, 12 + clamp(spin / 3600, 0, 1) * 55, 0, TAU); ctx.fill();
     ctx.restore();
-    text(Math.round(spin) + ' rpm', cx, cy, 14, good ? '#2f7a45' : '#b5352b', 'center', '900', '#ffffff', 3);
+    text(spin < targetMin ? L('太慢', 'Too slow') : spin > targetMax ? L('太快', 'Too fast') : L('剛好！', 'Just right!'), cx, cy, 14, good ? '#2f7a45' : '#b5352b', 'center', '900', '#ffffff', 3);
     const gx = AL + 230, gy = AT + 32, gw = 146, gh = 120;
     fillRR(gx, gy, gw, gh, 14, '#eef5fb', INK, 2);
     text(L('轉速表', 'Spin speed'), gx + gw / 2, gy + 18, 11, '#5d7187', 'center', '800');
@@ -2169,7 +2171,7 @@ function A_coating() {
     fillRR(gx + 22, y1, 30, y2 - y1, 8, '#54d47a', '#2f9e57', 1);
     const yy = bottom - spin / 4300 * (bottom - top);
     ctx.fillStyle = good ? '#2f7a45' : '#e85252'; ctx.fillRect(gx + 16, yy - 2, 42, 4);
-    text(L('2600〜3400', '2600–3400'), gx + 108, gy + 56, 9, '#2f7a45', 'center', '800');
+    text(L('綠色＝剛好', 'Green = good'), gx + 108, gy + 56, 9, '#2f7a45', 'center', '800');
     text(L('目標', 'Target'), gx + 108, gy + 72, 9, '#6a7f93', 'center', '700');
     text(L('快速連點！', 'Tap fast!'), ACX, AT + AH - 7, 11, good ? '#2f7a45' : INK, 'center', '900');
   };
@@ -2179,7 +2181,7 @@ function A_coating() {
 
 /* 7. 曝光：拖曳對準 */
 function A_exposure() {
-  const o = { title: L('拖曳光罩對準', 'Drag the mask into alignment'), tip: L('把紫框上的白色十字（光罩）對到深藍十字（晶圓），完成時誤差越小越好', 'Align the white mask crosses to the dark blue wafer crosses'), limit: 3.0, done: false, t: 0 };
+  const o = { title: L('拖曳電路模板對準', 'Drag the stencil into place'), tip: L('把模板上的白色十字對到晶圓上的深藍十字，越準越好', 'Line up the white crosses with the dark blue crosses'), limit: 3.0, done: false, t: 0 };
   const cx = AL + 118, cy = AT + 98;
   let ox = 0, oy = 0, drag = false, lx = 0, ly = 0, hold = 0;
   // 初始偏移至少 20，避免一開局就自動完成。
@@ -2232,10 +2234,10 @@ function A_exposure() {
     const err = Math.round(errOf());
     const ex = AL + 244;
     fillRR(ex, AT + 34, 164, 118, 12, '#f3fbff', '#8fa8bd', 2);
-    text(L('對準誤差', 'Overlay error'), ex + 82, AT + 52, 11, '#5d7187', 'center', '800');
-    text(err + ' nm', ex + 82, AT + 86, 27, err < 12 ? '#2f7a45' : err < 26 ? '#b57a12' : '#b5352b', 'center', '900');
+    text(L('對得準不準', 'Alignment'), ex + 82, AT + 52, 11, '#5d7187', 'center', '800');
+    text(err < 7 ? L('對準了！', 'Aligned!') : err < 12 ? L('差一點點', 'Almost') : err < 26 ? L('有點偏', 'A bit off') : L('偏很多', 'Way off'), ex + 82, AT + 86, 20, err < 12 ? '#2f7a45' : err < 26 ? '#b57a12' : '#b5352b', 'center', '900');
     text(err < 7 ? L('保持住！', 'Hold it!') : L('拖曳紫框微調', 'Drag the purple frame'), ex + 82, AT + 118, 11, '#5d7187', 'center', '700');
-    text(L('深藍十字＝晶圓記號　紫框白十字＝光罩', 'Dark blue = wafer marks   White on purple = mask'), ACX, AT + AH - 7, 10, '#41586f', 'center', '700');
+    text(L('深藍十字＝晶圓　紫框白十字＝電路模板', 'Dark blue = wafer   White on purple = stencil'), ACX, AT + AH - 7, 10, '#41586f', 'center', '700');
   };
   // 以完成當下的誤差計分，而不是過程中曾達到的最小誤差。
   o.score = () => clamp(100 - errOf() * 3.5, 0, 100);
@@ -2244,7 +2246,7 @@ function A_exposure() {
 
 /* 8. 蝕刻：按住挖、放開停 */
 function A_etch() {
-  const o = { title: L('挖到綠色深度線', 'Etch to the green depth line'), tip: L('按住滑鼠／空白鍵挖掘，到線就放開！', 'Hold mouse / Space to etch, release at the line!'), limit: 3.0, done: false, t: 0 };
+  const o = { title: L('挖到綠色深度線', 'Dig to the green line'), tip: L('按住滑鼠／空白鍵挖掘，到線就放開！', 'Hold mouse / Space to dig, release at the line!'), limit: 3.0, done: false, t: 0 };
   let depth = 0, holding = false, target = 118, released = false;
   const x0 = AL + 58, x1 = AL + AW - 58, surf = AT + 40, maxD = 148;
   o.down = () => { holding = true; };
@@ -2273,10 +2275,9 @@ function A_etch() {
     ctx.save(); ctx.setLineDash([7, 5]); ctx.strokeStyle = '#2f9e57'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(x0, surf + target); ctx.lineTo(x1, surf + target); ctx.stroke(); ctx.restore();
     text(L('目標深度', 'Target depth'), x1 - 4, surf + target - 10, 10, '#2f7a45', 'right', '900');
-    text(Math.round(depth) + ' px', gx + hw + 8, surf + depth - 2, 10, INK, 'left', '900');
-    if (!holding) text(L('按住開始挖', 'Hold to etch'), gx, surf + 104, 11, '#41586f', 'center', '800');
-    else text(L('挖！到線放開', 'Etching! Release at the line'), gx, surf + 104, 11, '#b5352b', 'center', '900');
-    text(released ? L('停止深度 ', 'Stopped at ') + Math.round(depth) : L('綠色虛線＝目標', 'Green dashed line = target'), ACX, AT + AH - 6, 10, '#41586f', 'center', '700');
+    if (!holding) text(L('按住開始挖', 'Hold to dig'), gx, surf + 104, 11, '#41586f', 'center', '800');
+    else text(L('挖！到線放開', 'Digging! Release at the line'), gx, surf + 104, 11, '#b5352b', 'center', '900');
+    text(released ? L('已停下', 'Stopped') : L('綠色虛線＝目標', 'Green dashed line = target'), ACX, AT + AH - 6, 10, '#41586f', 'center', '700');
   };
   o.score = () => {
     const err = Math.abs(depth - target);
@@ -2288,7 +2289,7 @@ function A_etch() {
 
 /* 9. 植入：打亮格 */
 function A_implant() {
-  const o = { title: L('精準打中綠色開窗', 'Hit the open green windows'), tip: L('點擊亮起的格子，或按 1〜6 選格，共 5 次', 'Click the lit cell, or press 1–6 to pick a cell. 5 hits'), limit: 2.8, done: false, t: 0 };
+  const o = { title: L('打中發亮的綠色格子', 'Hit the glowing green cell'), tip: L('點擊亮起的格子，或按 1〜6 選格，共 5 次', 'Click the lit cell, or press 1–6 to pick a cell. 5 hits'), limit: 2.8, done: false, t: 0 };
   let lit = randi(0, 5), cellT = 0, hits = 0, misses = 0;
   const cols = 3, rows = 2, cw = 76, ch = 54, gx = AL + 120, gy = AT + 48;
   const center = (i) => ({ x: gx + (i % cols) * cw + cw / 2 - 5, y: gy + Math.floor(i / cols) * ch + ch / 2 - 2 });
@@ -2326,7 +2327,7 @@ function A_implant() {
       const c = center(i);
       const on = i === lit;
       fillRR(c.x - cw / 2 + 5, c.y - ch / 2 + 5, cw - 10, ch - 10, 9, on ? '#c8ffe0' : '#ef8a7a', on ? '#2f9e57' : '#a84438', 2.5);
-      text(on ? L('開窗', 'Open') : L('保護層', 'Masked'), c.x, c.y - 6, 9, on ? '#2f7a45' : '#7a2a20', 'center', '800');
+      text(on ? L('打這裡', 'Here') : L('保護中', 'Covered'), c.x, c.y - 6, 9, on ? '#2f7a45' : '#7a2a20', 'center', '800');
       if (on) {
         ctx.save(); ctx.globalAlpha = 0.3 + Math.sin(sceneT * 12) * 0.1;
         fillRR(c.x - cw / 2 + 2, c.y - ch / 2 + 2, cw - 4, ch - 4, 10, '#7dffb0'); ctx.restore();
@@ -2340,7 +2341,7 @@ function A_implant() {
 
 /* 10. 檢測：找出缺陷 */
 function A_inspect() {
-  const o = { title: L('找出缺陷晶粒', 'Find the bad die'), tip: L('點擊有黑點、刮痕、變色或缺線的晶粒', 'Click the die with a particle, scratch, discoloration or missing lines'), limit: 3.0, done: false, t: 0 };
+  const o = { title: L('找出壞掉的晶片', 'Find the bad chip'), tip: L('點擊有黑點、刮痕、變色或少了金色線的晶片', 'Click the chip with a dot, scratch, odd color or missing gold line'), limit: 3.0, done: false, t: 0 };
   let round = 0, correct = 0, mistakes = 0;
   const types = ['particle', 'scratch', 'discolor', 'missing'];
   const grid = [];
@@ -2428,7 +2429,7 @@ function A_dicing() {
     ctx.save(); ctx.translate(bx, bladeY);
     ctx.beginPath(); ctx.arc(0, 0, 16, 0, TAU); ctx.fillStyle = '#8fd9ff'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
     drawFace(0, 0, 10, 'work'); ctx.restore();
-    text(L('差 ', 'Off ') + Math.round(Math.abs(bladeY - ty)) + ' px', bx + 34, bladeY - 22, 10, Math.abs(bladeY - ty) <= 12 ? '#2f7a45' : '#b5352b', 'left', '900');
+    text(Math.abs(bladeY - ty) <= 12 ? L('在線上', 'On line') : L('偏了', 'Off'), bx + 34, bladeY - 22, 10, Math.abs(bladeY - ty) <= 12 ? '#2f7a45' : '#b5352b', 'left', '900');
     text(L('保持在線上：', 'On the line: ') + Math.round(goodT / Math.max(0.01, o.t) * 100) + '%', ACX, AT + AH - 6, 10, INK, 'center', '800');
   };
   o.score = () => clamp(goodT / Math.max(0.01, o.t) * 100, 0, 100);
@@ -2468,7 +2469,7 @@ function A_package() {
     drawChipIcon(cx, cy, 38);
     const specs = [
       { name: L('電壓', 'Voltage'), val: v.toFixed(2) + ' V', ok: v >= 3.2 && v <= 3.4, spec: L('3.20〜3.40', '3.20–3.40') },
-      { name: L('漏電流', 'Leakage'), val: Math.round(le) + ' µA', ok: le <= 50, spec: '≤50' },
+      { name: L('漏電', 'Power leak'), val: String(Math.round(le)), ok: le <= 50, spec: '≤50' },
       { name: L('溫度', 'Temp'), val: Math.round(te) + ' °C', ok: te <= 85, spec: '≤85' }
     ];
     specs.forEach((s, i) => {
@@ -2636,14 +2637,14 @@ function drawFinal() {
   const totalStars = store.scores.reduce((a, s) => a + starsOf(s), 0);
   card(38, 74, 408, 392, '#ffffff', INK, 20);
   card(460, 74, 462, 392, '#ffffff', INK, 20);
-  text(L('綜合良率', 'Overall yield'), 72, 108, 15, '#5c738a', 'left', '800');
+  text(L('整體合格率', 'Overall pass rate'), 72, 108, 15, '#5c738a', 'left', '800');
   text(avg.toFixed(1) + '%', 72, 156, 46, '#17692c', 'left', '900');
   const gradeColors = { S: '#ffcf3d', A: '#63d98a', B: '#5eb8f0', C: '#f0a95e', D: '#e46a63' };
   fillRR(364, 96, 56, 56, 15, gradeColors[grade], INK, 3);
   text(grade, 392, 124, 32, '#ffffff', 'center', '900', 'rgba(43,58,85,.55)', 3);
   drawFinalWafer(240, 296, 104, avg / 100);
   text('★ ' + totalStars + L(' / 9 顆星', ' / 9 stars'), 240, 424, 17, '#3f5d48', 'center', '900');
-  text(L('晶粒綠色＝良品　紅色＝不良品', 'Green dies = good   Red dies = defective'), 240, 448, 11, '#70857a', 'center', '600');
+  text(L('綠色＝好晶片　紅色＝壞晶片', 'Green = good chip   Red = bad chip'), 240, 448, 11, '#70857a', 'center', '600');
 
   text(L('三個班次成績', 'Shift scores'), 492, 106, 16, '#41586f', 'left', '900');
   SHIFTS.forEach((sh, i) => {
@@ -2659,7 +2660,7 @@ function drawFinal() {
     for (let k = 0; k < 3; k++) drawStar(x + 30 + k * 18, 412, 6.5, k < sn ? '#ffd83d' : '#dbe5ee', k < sn ? '#a87900' : '#b6c3d1');
   });
   wrapText(verdictOf(avg), 492, 432, 400, 13, 17, '#2b3a55', '700');
-  text(L('歷史最佳綜合良率：', 'Best overall yield: ') + finalData.best.toFixed(1) + '%' + (finalData.newBest ? L('　新紀錄！', '  New record!') : ''), 492, 454, 10, '#4f6a53', 'left', '800');
+  text(L('歷史最佳合格率：', 'Best pass rate: ') + finalData.best.toFixed(1) + '%' + (finalData.newBest ? L('　新紀錄！', '  New record!') : ''), 492, 454, 10, '#4f6a53', 'left', '800');
 
   button('map', 236, 490, 170, 40, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
   const label = finalData.confirm ? L('⚠ 再按一次重新挑戰', '⚠ Click again to restart') : L('↻ 重新挑戰三班', '↻ Replay all shifts');
