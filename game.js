@@ -705,6 +705,14 @@ const BTN_STYLE = {
   red: ['#ffaaaa', '#e85252', '#ffffff']
 };
 
+const TAP_MIN_CSS = 44;   // 觸控目標至少 44×44 CSS px
+const TAP_MAX_PAD = 18;   // 單邊最多放寬 18 邏輯 px，避免整排按鈕互相蓋住
+function tapPadFor(w, h, s) {
+  // s = 1 邏輯 px 等於幾個 CSS px；預設用畫布實際縮放（可能留黑邊）。
+  const cssPerLogical = s == null ? 1 / Math.max(1e-6, uiScale()) : s;
+  const need = cssPerLogical > 0 ? TAP_MIN_CSS / cssPerLogical : TAP_MIN_CSS;   // 44 CSS px 換算成邏輯 px
+  return { x: clamp((need - w) / 2, 0, TAP_MAX_PAD), y: clamp((need - h) / 2, 0, TAP_MAX_PAD) };
+}
 function button(id, x, y, w, h, label, fn, opt) {
   opt = opt || {};
   const hover = pointer.x >= x && pointer.x <= x + w && pointer.y >= y && pointer.y <= y + h;
@@ -745,6 +753,21 @@ function hitButtons(x, y) {
       return true;
     }
   }
+  // 觸控容錯：44×44 CSS px 的目標。精準命中失敗時，找「最近的按鈕」，
+  // 只有當點擊落在放寬後的範圍內才算點到，避免相鄰按鈕互搶。
+  let best = null, bestD = Infinity;
+  for (let i = BTNS.length - 1; i >= 0; i--) {
+    const b = BTNS[i];
+    if (b.disabled) continue;
+    const pad = tapPadFor(b.w, b.h);
+    const dx = Math.max(0, b.x - x, x - (b.x + b.w));
+    const dy = Math.max(0, b.y - y, y - (b.y + b.h));
+    if (dx <= pad.x && dy <= pad.y) {
+      const d = Math.hypot(dx, dy);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+  }
+  if (best) { if (best.fn) best.fn(); return true; }
   return false;
 }
 function goScene(s) {
@@ -3379,6 +3402,30 @@ function routeTest() {
   goScene('MAP'); shift = null;
   return errs;
 }
+function tapTest() {
+  // 44×44 CSS px 觸控目標：小按鈕的可點範圍要放寬，但不能把整排按鈕糊在一起。
+  const errs = [];
+  const padSmall = tapPadFor(60, 20, 0.6944);   // 812×375 時的縮放（1 邏輯 px ≈ 0.694 CSS px）
+  if (!(padSmall.x > 0 && padSmall.x <= TAP_MAX_PAD)) errs.push('small pad x ' + padSmall.x);
+  if (!(padSmall.y > 0 && padSmall.y <= TAP_MAX_PAD)) errs.push('small pad y ' + padSmall.y);
+  const padBig = tapPadFor(200, 80, 0.6944);
+  if (padBig.x !== 0 || padBig.y !== 0) errs.push('big button should not pad ' + padBig.x + ',' + padBig.y);
+  const prev = BTNS.slice();
+  BTNS.length = 0;
+  let hits = 0;
+  button('tapProbe', 400, 300, 60, 20, '', () => { hits++; }, { color: 'white' });
+  const pad = tapPadFor(60, 20);
+  const nearY = 300 - Math.min(6, pad.y);
+  if (!hitButtons(430, nearY) || hits !== 1) errs.push('expanded target missed (padY ' + pad.y.toFixed(1) + ')');
+  hits = 0;
+  if (!hitButtons(430, 310) || hits !== 1) errs.push('exact hit broken');
+  hits = 0;
+  hitButtons(430, 300 - pad.y - 12);
+  if (hits !== 0) errs.push('expanded target too forgiving');
+  BTNS.length = 0;
+  prev.forEach((b) => BTNS.push(b));
+  return errs;
+}
 function navTest() {
   store.scores = new Array(3).fill(null);
   result = null; shift = null;
@@ -3469,6 +3516,10 @@ function runSelfTest() {
   const tt = touchTest();
   out.checks.touch = tt.length === 0;
   if (tt.length) out.errors.push(...tt.map((e) => 'touch: ' + e));
+  // 44×44 CSS px tap targets
+  const tp = tapTest();
+  out.checks.tap = tp.length === 0;
+  if (tp.length) out.errors.push(...tp.map((e) => 'tap: ' + e));
   // first-visit knowledge cards
   const ct = cardTest();
   out.checks.cards = ct.length === 0;
@@ -3518,7 +3569,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.touch && out.checks.cards && out.checks.sim && out.checks.fxLayout && out.checks.slice && out.checks.package && out.checks.routes;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.touch && out.checks.cards && out.checks.sim && out.checks.fxLayout && out.checks.slice && out.checks.package && out.checks.routes && out.checks.tap;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');

@@ -43,6 +43,8 @@ Turn sand into chips you can ship. 12 stations, real-time hauling and processing
   Wash sand, pull crystal, slice, polish, grow film, coat, print with light, carve, add atoms, find flaws, dice, pack & check.
 - **自動設備 / AUTO machines**：第 2、5、6、8、9 站放進去會自己加工；完成後要回來取出，放太久會報廢。
   Stations 2, 5, 6, 8, 9 run on their own once loaded. Come back to collect; leave a wafer too long and it is scrapped.
+- **按鈕觸控容錯 / Tap targets**：選單、結算頁等小按鈕的「可點範圍」會依畫面縮放自動放寬到 44×44 CSS px（視覺尺寸不變，單邊最多放寬 18 邏輯 px），手機上比較好按。
+  Small menu/result buttons get an automatic tap tolerance so the touch target reaches 44×44 CSS px after scaling (visual size unchanged, at most 18 logical px of padding per side).
 - **暫存台 / Racks**：中間三個暫存台可以暫時放晶圓，最多同時有 4 片在產線上。
   Three middle racks let you park wafers. Up to 4 wafers can be on the line at once.
 - **多工與路線 / Multitask & routes**：早班同時 1 張、中班 2 張、夜班 3 張訂單；每張訂單指定一種路線（A 標準／B 高效能／C 低功耗／D 車用）。晶圓在原料砂拿取時就跟著目前聚焦的訂單，路線不符不能交單；點上方訂單卡可以切換要做哪一張。出貨分數拆成完成度、品質、速度三塊。
