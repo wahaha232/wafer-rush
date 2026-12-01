@@ -325,11 +325,12 @@ const FX = {
     if (this.comboMsg) {
       const k = clamp(this.comboT / 0.8, 0, 1);
       ctx.save(); ctx.globalAlpha = Math.min(1, k * 2);
-      const s = 1 + Math.sin((1 - k) * Math.PI) * 0.12;
-      ctx.translate(W / 2, 150); ctx.scale(s, s);
-      ctx.font = '900 46px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(43,58,85,.75)'; ctx.strokeText(this.comboMsg, 0, 0);
-      const g = ctx.createLinearGradient(0, -24, 0, 24); g.addColorStop(0, '#fff8b0'); g.addColorStop(1, '#ffb300');
+      const s = 1 + Math.sin((1 - k) * Math.PI) * 0.08;
+      // 放在 HUD 與工站卡片之間，不要蓋住卡片上的文字。
+      ctx.translate(W / 2, 102); ctx.scale(s, s);
+      ctx.font = '900 30px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(43,58,85,.75)'; ctx.strokeText(this.comboMsg, 0, 0);
+      const g = ctx.createLinearGradient(0, -16, 0, 16); g.addColorStop(0, '#fff8b0'); g.addColorStop(1, '#ffb300');
       ctx.fillStyle = g; ctx.fillText(this.comboMsg, 0, 0); ctx.restore();
     }
   }
@@ -1873,7 +1874,20 @@ function drawActionPanel() {
   const ratio = clamp(1 - a.t / a.limit, 0, 1);
   fillRR(AINNER.x, 414, AINNER.w, 10, 5, '#e2eaf2');
   fillRR(AINNER.x, 414, AINNER.w * ratio, 10, 5, ratio < 0.3 ? '#e85252' : st.edge);
-  text(a.tip || '', APANEL.x + APANEL.w / 2, 438,12, '#526a80', 'center', '700');
+  text(a.tip || '', APANEL.x + APANEL.w / 2, 438, 12, '#526a80', 'center', '700');
+  // 操作中也要看得到客人耐心；不到 25% 時整條閃紅色。
+  if (shift.order) {
+    const pr = orderRatio();
+    const lowc = pr < 0.25 ? '#e85252' : pr < 0.5 ? '#f0a23d' : '#3ec96b';
+    const blink = pr < 0.25 ? 0.45 + Math.abs(Math.sin(sceneT * 9)) * 0.55 : 1;
+    const bx = 300, by = 458, bwd = 360, bhd = 22;
+    ctx.save(); ctx.globalAlpha = blink;
+    fillRR(bx, by, bwd, bhd, 9, 'rgba(255,255,255,.95)', lowc, 1.5);
+    fillRR(bx + 130, by + 7, 218, 8, 4, '#e3ebf3');
+    fillRR(bx + 130, by + 7, 218 * pr, 8, 4, lowc);
+    ctx.restore();
+    text(L('客人耐心 ', 'Patience ') + Math.ceil(shift.order.patience) + 's', bx + 12, by + 11, 12, pr < 0.25 ? '#c84b4b' : '#41586f', 'left', '800');
+  }
   ctx.restore();
 }
 
@@ -2871,6 +2885,10 @@ window.__wf = {
     goScene('TITLE');
     return this.state();
   },
+  combo(txt, dur) { FX.combo(txt || L('NICE！', 'NICE!')); if (dur) FX.comboT = clamp(Number(dur) || 0, 0, 30); return this.state(); },
+  redraw() { try { draw(); } catch (e) { return 'draw error ' + e.message; } return 'ok'; },
+  fxState() { return { msg: FX.comboMsg, t: FX.comboT }; },
+  orderPatience(v) { if (shift && shift.order) shift.order.patience = clamp(Number(v) || 0, 0, shift.order.max); return this.state(); },
   state() {
     return {
       scene, shift: shift ? shift.idx + 1 : null,
@@ -3061,6 +3079,22 @@ function sliceRandomTest() {
   goScene('MAP'); shift = null;
   return errs;
 }
+function fxLayoutTest() {
+  // 操作面板開啟＋耐心偏低＋連擊大字：這些新畫法都要能正常畫出來。
+  const errs = [];
+  startShift(0, true);
+  testSetWaferReady(2);
+  startStationAction(2);
+  if (!shift.action) { goScene('MAP'); shift = null; return ['action not started']; }
+  shift.order.patience = shift.order.max * 0.1;
+  FX.combo('TEST');
+  try { draw(); } catch (e) { errs.push('draw with combo/low patience: ' + e.message); }
+  if (!FX.comboMsg) errs.push('combo message missing');
+  shift.action = null;
+  FX.reset();
+  goScene('MAP'); shift = null;
+  return errs;
+}
 function navTest() {
   store.scores = new Array(3).fill(null);
   result = null; shift = null;
@@ -3139,6 +3173,9 @@ function runSelfTest() {
   const sr = sliceRandomTest();
   out.checks.slice = sr.length === 0;
   if (sr.length) out.errors.push(...sr.map((e) => 'slice: ' + e));
+  const fx = fxLayoutTest();
+  out.checks.fxLayout = fx.length === 0;
+  if (fx.length) out.errors.push(...fx.map((e) => 'fx: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3162,7 +3199,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package && out.checks.slice;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package && out.checks.slice && out.checks.fxLayout;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
