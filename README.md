@@ -1,0 +1,65 @@
+# 晶圓製造大作戰！ / Wafer Rush!
+
+把沙子一步步變成可以出貨的晶片。12 個工作站、即時搬運與加工、會催你的訂單客人。
+Turn sand into chips you can ship. 12 stations, real-time hauling and processing, and customers who keep asking where their order is.
+
+## 怎麼玩 / How to Play
+
+**開始 / Start**
+- 直接用瀏覽器打開 `index.html`，按「開始遊戲 / Start Game」。
+  Open `index.html` in a browser and press **Start Game**.
+- 也可以在這個資料夾執行 `python -m http.server`，再打開顯示的網址（例如 `http://localhost:8000`）。
+  Or run `python -m http.server` in this folder and open the URL it prints (for example `http://localhost:8000`).
+- 不用註冊、不用安裝。進度只存在這台裝置的瀏覽器裡。
+  No account and no install. Progress is stored only in this browser on this device.
+
+**一班怎麼跑 / One shift**
+1. 到左側「原料砂」拿一片晶圓。
+   Grab a wafer from **Raw Sand** on the left.
+2. 依照 STEP 1 → 12 的順序加工：手動站要玩小遊戲，自動設備放進去後會自己跑。
+   Process STEP 1 → 12 in order. Manual stations open a mini-game; automatic machines run by themselves once loaded.
+3. 晶圓完成後帶到左側「出貨台」交給客人。
+   When the wafer is done, take it to **Shipping** and hand it over.
+4. 在時間結束前出完訂單就過關；客人耐心歸零會扣分。
+   Ship the required orders before time runs out. Running out of customer patience costs points.
+
+**操作 / Controls**
+- 移動：`WASD` 或方向鍵；也可以點擊／拖曳畫面讓角色走過去。
+  Move: `WASD` or arrow keys, or click/drag the floor to walk there.
+- 互動：`E` 或 `Space`，或點擊工作站／原料區／出貨台。
+  Interact: `E` or `Space`, or click a station, Raw Sand, or Shipping.
+- 手機／平板：右側有大顆「互動 / Use」按鈕（等於 `E`），按住可以維持互動狀態。
+  Phone/tablet: use the large **Use** button on the right (same as `E`); hold it to keep interacting.
+- 暫停：`Esc`（時間、耐心、自動設備都會停）。
+  Pause: `Esc` (time, patience, and machines all stop).
+- 靜音：`M`；右上角也可以調整速度（1×／2×）。
+  Mute: `M`. Speed (1× / 2×) is in the top-right corner.
+
+## 現在有幾班 / What's in the Game
+
+- **三個班次 / Three shifts**：早班出貨 2 片、中班 3 片、夜班 4 片；時間與客人耐心一班比一班緊。
+  Morning ships 2 chips, Day 3, Night 4. Time and customer patience get tighter each shift.
+- **12 個工作站 / 12 stations**：洗沙子、拉晶棒、切薄片、磨成鏡面、長保護膜、塗感光膠、照光印電路、挖出線路、打入原子、找瑕疵、切小晶片、包裝品檢。
+  Wash sand, pull crystal, slice, polish, grow film, coat, print with light, carve, add atoms, find flaws, dice, pack & check.
+- **自動設備 / AUTO machines**：第 2、5、6、8、9 站放進去會自己加工；完成後要回來取出，放太久會報廢。
+  Stations 2, 5, 6, 8, 9 run on their own once loaded. Come back to collect; leave a wafer too long and it is scrapped.
+- **暫存台 / Racks**：中間三個暫存台可以暫時放晶圓，最多同時有 4 片在產線上。
+  Three middle racks let you park wafers. Up to 4 wafers can be on the line at once.
+- **知識卡 / Station cards**：第一次走到某個工站會暫停並顯示一張卡，解釋這站在做什麼、為什麼要做、怎麼玩。看過的紀錄存在瀏覽器；暫停畫面可以選「重看知識卡 / Replay station cards」。
+  The first time you reach a station, the game pauses and shows a card explaining what it does, why it matters, and how to play. Seen cards are stored in the browser; use **Replay station cards** on the pause screen to show them again.
+
+## 檔案 / Files
+
+- `index.html`：畫布、版面與頁面設定（title／meta description）。
+  Canvas, layout, and page metadata.
+- `game.js`：全部遊戲邏輯、繪圖、音效、存檔與自我測試。
+  All game logic, drawing, audio, saving, and self-tests.
+
+## 開發者備註 / For Developers
+
+- 自我測試：開 `index.html?selftest=1`，標題會變成 `WFTEST-PASS` 或 `WFTEST-FAIL`，詳細結果在頁面的 `#wf-test-result`。
+  Self-test: open `index.html?selftest=1`. The title becomes `WFTEST-PASS` or `WFTEST-FAIL`; details are in `#wf-test-result`.
+- 除錯快速入口：`?demo=title|map|briefing|play|result|final|action&step=N|card&step=N`。
+  Debug entry points: `?demo=title|map|briefing|play|result|final|action&step=N|card&step=N`.
+- 瀏覽器 console 可用 `__wf.state()`、`__wf.tick(dt, n)`、`__wf.jump(shift)`、`__wf.simulateBatch(shift, skill, n)`（難度模擬）。
+  In the browser console: `__wf.state()`, `__wf.tick(dt, n)`, `__wf.jump(shift)`, `__wf.simulateBatch(shift, skill, n)` (balance simulation).
