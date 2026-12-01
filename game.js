@@ -2556,6 +2556,9 @@ function drawResult() {
     drawStar(480 + (i - 1) * 82, 273, 30 * sc, on ? '#ffd83d' : '#e7edf3', on ? '#b78200' : '#b6c3d1');
   }
   text(result.t > 1.15 ? result.verdict : L('結算中……', 'Tallying...'), 480, 324, 18, result.t > 1.15 ? INK : '#8497aa', 'center', '900');
+  if (!result.complete) {
+    text(ellipsisText(L('訂單沒出完，這次不記分，也不會解鎖下一班。', 'Orders not finished: no score, and the next shift stays locked.'), 440, 13), 480, 344, 13, '#b5352b', 'center', '700');
+  }
 
   const infoY = 354;
   fillRR(294, infoY, 372, 58, 12, st.soft, st.edge, 1.5);
@@ -3105,6 +3108,9 @@ function runSelfTest() {
   startBriefing(0); try { draw(); } catch (e) { out.draws.push('BRIEF: ' + e.message); }
   result = { idx: 0, def: SHIFTS[0], score: 90, stars: 3, prevBest: 80, record: true, served: 2, goal: 2, avgQ: 88, expired: 0, timeLeft: 40, complete: true, verdict: '完美出貨！廠長都驚呆了！', shown: 90, t: 2, sfxStar: 2, confetti: false };
   goScene('RESULT'); try { draw(); } catch (e) { out.draws.push('RESULT: ' + e.message); }
+  result.complete = false; result.stars = 0;
+  try { draw(); } catch (e) { out.draws.push('RESULT-INCOMPLETE: ' + e.message); }
+  result.complete = true; result.stars = 3;
   store.scores = [82, 84, 86]; store.best = 70;
   shift = { def: SHIFTS[0], phase: 'play', paused: false, time: 120, timeMax: 150, served: 1, expired: 0, deliveries: [], order: { name: 'AI 晶片', patience: 40, max: 80 }, player: { x: 480, y: 300, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' }, wafer: { step: 5, q: [80, 82, 84, 86, 88] }, action: null, pending: null, target: null, msg: '', msgT: 0, idx: 0, st: STATIONS.map((x, i) => ({ wafer: i === 4 ? { step: 4, q: [] } : null, mode: i === 4 ? 'running' : 'idle', t: 2, beep: 0 })), shelves: [{ step: 3, q: [] }, null, null], scrapped: 0 };
   goScene('PLAY'); try { draw(); } catch (e) { out.draws.push('KITCHEN: ' + e.message); }
