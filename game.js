@@ -193,6 +193,23 @@ function saveStore() {
   } catch (e) { /* 私密模式等情况下靜默失敗 */ }
 }
 
+/* ---------------- 遊戲速度 / Game speed ----------------
+   只影響班次中的世界時間（班次倒數、客人耐心、工站操作、角色移動），
+   選單動畫維持原速。設定存在 localStorage。 */
+const SPEED_KEY = 'waferfab_speed';
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5];
+let gameSpeed = 1;
+try {
+  const v = parseFloat(localStorage.getItem(SPEED_KEY));
+  if (SPEEDS.indexOf(v) >= 0) gameSpeed = v;
+} catch (e) { /* 無法讀取時用 1× */ }
+function speedLabel(v) { return (v === undefined ? gameSpeed : v) + '×'; }
+function cycleSpeed() {
+  const i = SPEEDS.indexOf(gameSpeed);
+  gameSpeed = SPEEDS[(i + 1) % SPEEDS.length];
+  try { localStorage.setItem(SPEED_KEY, String(gameSpeed)); } catch (e) { /* ignore */ }
+}
+
 function starsOf(score) {
   if (score >= 85) return 3;
   if (score >= 60) return 2;
@@ -647,6 +664,10 @@ function button(id, x, y, w, h, label, fn, opt) {
   ctx.restore();
   return b;
 }
+function speedButton(x, y, w, h) {
+  // 點一下切換下一檔速度：0.5× → 0.75× → 1× → 1.25× → 1.5×
+  return button('speed', x, y, w || 112, h || 40, L('速度 ', 'Speed ') + speedLabel(), () => { Sfx.click(); cycleSpeed(); }, { color: gameSpeed === 1 ? 'white' : 'blue', size: 16, radius: 13 });
+}
 function muteButton(x, y) {
   const b = button('mute', x, y, 46, 40, '', () => toggleMute(), { color: 'white', radius: 13 });
   drawSpeaker(x + 23, y + 20, !Sfx.muted);
@@ -823,6 +844,7 @@ function drawTitle() {
   text(L('WASD / 方向鍵移動　·　E / Space 互動　·　M 靜音', 'WASD / Arrows to move  ·  E / Space to interact  ·  M to mute'), 480, 510, 15, '#355d7a', 'center', '700');
   muteButton(902, 10);
   langButton(834, 10);
+  speedButton(716, 10);
 }
 
 /* ---------------- map ---------------- */
@@ -834,6 +856,7 @@ function drawMap() {
   text(L('歷史最佳 ', 'Best ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')), 700, 40, 15, '#2d6288', 'left', '800');
   muteButton(902, 10);
   langButton(834, 10);
+  speedButton(14, 474, 150, 44);
   text(L('夜班品質越好，綜合良率越高。每班都要把晶圓走完 12 道工序！', 'Every shift takes each wafer through all 12 steps. Higher quality, higher overall yield!'), 480, 76, 13, '#3d6582', 'center', '700');
 
   const nextIdx = allDone() ? -1 : nextUnfinished();
@@ -896,6 +919,7 @@ function drawBriefing() {
   drawBackdrop({ top: '#f7fdff', bottom: st.bg });
   button('home', 14, 12, 104, 34, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
   muteButton(902, 10);
+  speedButton(784, 10);
 
   card(38, 54, 884, 420, '#ffffff', INK, 20);
   fillRR(38, 54, 884, 76, 20, st.edge, INK, 3);
@@ -1042,7 +1066,7 @@ function finishShift() {
     idx: curShift, def, score, stars: complete ? starsOf(score) : 0, prevBest: prev, record,
     served: shift.served, goal: def.goal, avgQ, expired: shift.expired,
     timeLeft: shift.time, complete, verdict,
-    shown: 0, t: 0, sfxStar: -1, confetti: false
+    shown: 0, t: 0, sfxStar: -1, confetti: false, speed: gameSpeed
   };
   shift = null;
   goScene('RESULT');
@@ -1572,7 +1596,7 @@ function drawShiftHUD() {
   // timer
   const time = Math.max(0, shift.time);
   const urgent = time <= 15;
-  text(L('班次剩餘', 'Shift time'), 680, 18, 11, '#5b7186', 'left', '800');
+  text(L('班次剩餘', 'Shift time') + (gameSpeed !== 1 ? '　' + L('速度 ', 'Speed ') + speedLabel() : ''), 680, 18, 11, gameSpeed !== 1 ? '#2f6fb0' : '#5b7186', 'left', '800');
   text(Math.ceil(time) + 's', 844, 33, 24, urgent ? '#d64545' : INK, 'right', '900');
   fillRR(680, 51, 164, 9, 4, '#dfe7f0');
   fillRR(680, 51, 164 * clamp(time / shift.timeMax, 0, 1), 9, 4, urgent ? '#e85252' : st.accent);
@@ -1642,6 +1666,7 @@ function drawPauseOverlay() {
   button('pmap', 368, 288, 224, 40, L('◀ 回到班表', '◀ Back to Shifts'), () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
   muteButton(368, 342);
   text(L('音效開關', 'Sound'), 414, 362, 12, '#5b7186', 'left', '700');
+  speedButton(484, 342, 108, 40);
   ctx.restore();
 }
 
@@ -2357,6 +2382,7 @@ function drawResult() {
   text(L('平均品質 ', 'Avg quality ') + Math.round(result.avgQ) + '%', 480, infoY + 18, 12, '#41586f', 'center', '800');
   text(L('失單 ', 'Lost orders ') + result.expired, 642, infoY + 18, 12, result.expired ? '#b5352b' : '#41586f', 'right', '800');
   text(L('剩餘時間 ', 'Time left ') + Math.ceil(result.timeLeft) + L(' 秒', 's'), 318, infoY + 41, 10, '#6b7f92', 'left', '700');
+  if (result.speed && result.speed !== 1) text(L('速度 ', 'Speed ') + speedLabel(result.speed), 480, infoY + 41, 10, '#2f6fb0', 'center', '800');
   text(L('歷史最佳：', 'Best: ') + (store.scores[result.idx] == null ? L('—', '—') : fmtScore(store.scores[result.idx]) + L(' 分', ' pts')), 642, infoY + 41, 10, '#6b7f92', 'right', '700');
   if (result.record && result.t > 1.2) {
     ctx.save(); ctx.translate(640, 180); ctx.rotate(-0.08);
@@ -2600,7 +2626,7 @@ document.addEventListener('visibilitychange', () => {
 function update(dt) {
   sceneT += dt;
   FX.update(dt);
-  if (scene === 'PLAY') updateShift(dt);
+  if (scene === 'PLAY') updateShift(dt * gameSpeed);
   else if (scene === 'RESULT') updateResult(dt);
 }
 function draw() {
@@ -2672,7 +2698,7 @@ window.__wf = {
       action: shift && shift.action ? shift.action.title : null,
       paused: shift ? !!shift.paused : false,
       resultScore: result ? result.score : null,
-      scores: store.scores.slice(), best: store.best, combo
+      scores: store.scores.slice(), best: store.best, combo, speed: gameSpeed
     };
   },
   shifts: () => 3,
@@ -2780,6 +2806,7 @@ function storageTest() {
   } catch (e) { return 'skip'; }
 }
 function runSelfTest() {
+  const snapSpeed = gameSpeed; gameSpeed = 1;
   const snapScores = store.scores.slice(), snapBest = store.best, prevSave = saveEnabled;
   saveEnabled = false;
   store.scores = new Array(3).fill(null); store.best = 0;
@@ -2838,7 +2865,7 @@ function runSelfTest() {
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
   out.pass = out.errors.length === 0 && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock;
-  store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave;
+  store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
   return out;
