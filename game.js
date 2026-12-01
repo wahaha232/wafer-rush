@@ -201,6 +201,43 @@ function saveStore() {
   } catch (e) { /* 私密模式等情况下靜默失敗 */ }
 }
 
+/* ---------------- 第一次到工站的知識卡 ----------------
+   已看過的工站存在獨立的 key，不寫進遊戲存檔。 */
+const SEEN_KEY = 'waferfab_seen';
+let seenStations = new Set();
+function loadSeen() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]');
+    if (Array.isArray(a)) seenStations = new Set(a.filter((n) => Number.isInteger(n) && n >= 0 && n < 12));
+  } catch (e) { seenStations = new Set(); }
+}
+function saveSeen() {
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenStations])); } catch (e) {}
+}
+function resetSeen() {
+  seenStations = new Set();
+  try { localStorage.removeItem(SEEN_KEY); } catch (e) {}
+}
+function openCard(i) {
+  if (!shift || i < 0 || i >= STATIONS.length) return;
+  shift.card = i;
+  seenStations.add(i);
+  saveSeen();
+  Sfx.click();
+}
+function dismissCard() {
+  if (shift && shift.card != null) { shift.card = null; Sfx.click(); }
+}
+function nearbyUnseenStation() {
+  if (!shift || shift.phase !== 'play') return -1;
+  const p = shift.player;
+  for (let i = 0; i < STATIONS.length; i++) {
+    if (seenStations.has(i)) continue;
+    if (dist(p.x, p.y, STATIONS[i].x, STATIONS[i].y) < 92) return i;
+  }
+  return -1;
+}
+
 /* ---------------- 遊戲速度 / Game speed ----------------
    只影響班次中的世界時間（班次倒數、客人耐心、工站操作、角色移動），
    選單動畫維持原速。設定存在 localStorage。 */
@@ -619,18 +656,18 @@ const SHIFTS = [
 ];
 
 const STATIONS = [
-  { name: L('洗沙子', 'Wash Sand'), real: L('矽純化', 'Purify silicon'), icon: 'sand', stage: 1, action: 'purify', tip: L('把沙子裡的髒東西洗掉，矽要非常非常純才能做晶片。', 'Wash out the dirt. Silicon must be super pure to make chips.') },
-  { name: L('拉晶棒', 'Pull Crystal'), real: L('長晶', 'Crystal growth'), icon: 'crystal', stage: 1, action: 'crystal', tip: L('把熔化的矽像拉麥芽糖一樣慢慢往上拉，變成一根大晶棒。', 'Slowly pull melted silicon up, like stretching taffy, into a big crystal rod.') },
-  { name: L('切薄片', 'Slice'), real: L('晶圓切片', 'Wafer slicing'), icon: 'saw', stage: 1, action: 'slice', tip: L('把晶棒切成像餅乾一樣的薄片，這一片就叫「晶圓」。', 'Slice the rod into thin discs like crackers. Each disc is called a wafer.') },
-  { name: L('磨成鏡面', 'Polish'), real: L('研磨拋光', 'Polishing'), icon: 'polish', stage: 1, action: 'polish', tip: L('把表面磨得比鏡子還平，電路才畫得上去。', 'Polish it flatter than a mirror so circuits can be drawn on it.') },
-  { name: L('長保護膜', 'Grow Film'), real: L('氧化', 'Oxidation'), icon: 'oven', stage: 2, action: 'thermal', tip: L('放進高溫爐，讓表面長出一層薄薄的保護膜。', 'Bake it in a hot oven so a thin protective film grows on top.') },
-  { name: L('塗感光膠', 'Coat'), real: L('光阻塗佈', 'Light-sensitive coat'), icon: 'drop', stage: 2, action: 'coating', tip: L('在中間滴一滴「照到光會變化」的膠，再快速旋轉把它甩平。', 'Drop light-sensitive goo in the middle and spin it flat.') },
-  { name: L('照光印電路', 'Print Circuit'), real: L('曝光', 'Light printing'), icon: 'mask', stage: 2, action: 'exposure', tip: L('像洗照片一樣，用光把電路圖案印上去，位置要對得很準。', 'Like developing a photo, light prints the circuit. Line it up exactly.') },
-  { name: L('挖出線路', 'Carve'), real: L('蝕刻', 'Etching'), icon: 'etch', stage: 2, action: 'etch', tip: L('把沒被保護的地方挖掉，留下電路的形狀。', 'Carve away the unprotected parts to leave the circuit shape.') },
-  { name: L('打入原子', 'Add Atoms'), real: L('離子植入', 'Doping'), icon: 'ion', stage: 2, action: 'implant', tip: L('把特別的原子打進矽裡，矽才能照我們的意思導電。', 'Shoot special atoms into the silicon so it carries electricity the way we want.') },
-  { name: L('找瑕疵', 'Find Flaws'), real: L('檢測', 'Inspection'), icon: 'scan', stage: 2, action: 'inspect', tip: L('用放大鏡檢查有沒有灰塵、刮傷或畫歪的地方。', 'Check with a magnifier for dust, scratches or crooked lines.') },
-  { name: L('切小晶片', 'Cut Chips'), real: L('晶圓切割', 'Dicing'), icon: 'blade', stage: 3, action: 'dicing', tip: L('沿著格線把一整片晶圓切成一顆顆小晶片。', 'Cut along the grid lines to split the wafer into little chips.') },
-  { name: L('包裝品檢', 'Pack & Check'), real: L('封裝測試', 'Packaging & test'), icon: 'box', stage: 3, action: 'package', tip: L('把小晶片裝進外殼，測試合格的才能出貨。', 'Put each chip in a case. Only chips that pass the test can ship.') }
+  { name: L('洗沙子', 'Wash Sand'), real: L('矽純化', 'Purify silicon'), icon: 'sand', stage: 1, action: 'purify', tip: L('把沙子裡的髒東西洗掉，矽要非常非常純才能做晶片。', 'Wash out the dirt. Silicon must be super pure to make chips.'), why: L('沙子裡的雜質會讓晶片出錯，越純越穩。', 'Impurities make chips fail, so purer silicon is more reliable.') },
+  { name: L('拉晶棒', 'Pull Crystal'), real: L('長晶', 'Crystal growth'), icon: 'crystal', stage: 1, action: 'crystal', tip: L('把熔化的矽像拉麥芽糖一樣慢慢往上拉，變成一根大晶棒。', 'Slowly pull melted silicon up, like stretching taffy, into a big crystal rod.'), why: L('把散沙變成一整根整齊的晶體，之後才切得出平整薄片。', 'Turning loose sand into one neat crystal makes flat wafers possible.') },
+  { name: L('切薄片', 'Slice'), real: L('晶圓切片', 'Wafer slicing'), icon: 'saw', stage: 1, action: 'slice', tip: L('把晶棒切成像餅乾一樣的薄片，這一片就叫「晶圓」。', 'Slice the rod into thin discs like crackers. Each disc is called a wafer.'), why: L('整根晶棒太厚，要切成薄片才能一層一層做電路。', 'The rod is too thick; thin slices are the base for building circuits.') },
+  { name: L('磨成鏡面', 'Polish'), real: L('研磨拋光', 'Polishing'), icon: 'polish', stage: 1, action: 'polish', tip: L('把表面磨得比鏡子還平，電路才畫得上去。', 'Polish it flatter than a mirror so circuits can be drawn on it.'), why: L('表面不平，電路會印歪，所以要先磨平。', 'An uneven surface prints crooked circuits, so polish it first.') },
+  { name: L('長保護膜', 'Grow Film'), real: L('氧化', 'Oxidation'), icon: 'oven', stage: 2, action: 'thermal', tip: L('放進高溫爐，讓表面長出一層薄薄的保護膜。', 'Bake it in a hot oven so a thin protective film grows on top.'), why: L('先鋪一層保護層，後面才能挑地方挖線路。', 'A protective layer lets you carve the circuit where you want.') },
+  { name: L('塗感光膠', 'Coat'), real: L('光阻塗佈', 'Light-sensitive coat'), icon: 'drop', stage: 2, action: 'coating', tip: L('在中間滴一滴「照到光會變化」的膠，再快速旋轉把它甩平。', 'Drop light-sensitive goo in the middle and spin it flat.'), why: L('這層膠照到光會變化，電路圖案才印得上去。', 'This coat reacts to light so the circuit pattern can be printed.') },
+  { name: L('照光印電路', 'Print Circuit'), real: L('曝光', 'Light printing'), icon: 'mask', stage: 2, action: 'exposure', tip: L('像洗照片一樣，用光把電路圖案印上去，位置要對得很準。', 'Like developing a photo, light prints the circuit. Line it up exactly.'), why: L('用光把電路圖案印到晶圓上，就像洗照片。', 'Light prints the circuit onto the wafer, like developing a photo.') },
+  { name: L('挖出線路', 'Carve'), real: L('蝕刻', 'Etching'), icon: 'etch', stage: 2, action: 'etch', tip: L('把沒被保護的地方挖掉，留下電路的形狀。', 'Carve away the unprotected parts to leave the circuit shape.'), why: L('把不要的部分挖掉，留下來的線就是電路。', 'Carve away the extra material so the remaining lines become the circuit.') },
+  { name: L('打入原子', 'Add Atoms'), real: L('離子植入', 'Doping'), icon: 'ion', stage: 2, action: 'implant', tip: L('把特別的原子打進矽裡，矽才能照我們的意思導電。', 'Shoot special atoms into the silicon so it carries electricity the way we want.'), why: L('加入特定原子，矽才會照設計導電。', 'Adding the right atoms makes silicon conduct the way the design needs.') },
+  { name: L('找瑕疵', 'Find Flaws'), real: L('檢測', 'Inspection'), icon: 'scan', stage: 2, action: 'inspect', tip: L('用放大鏡檢查有沒有灰塵、刮傷或畫歪的地方。', 'Check with a magnifier for dust, scratches or crooked lines.'), why: L('先挑出壞晶片，才不會把不良品交給客人。', 'Catch bad chips early so customers never get them.') },
+  { name: L('切小晶片', 'Cut Chips'), real: L('晶圓切割', 'Dicing'), icon: 'blade', stage: 3, action: 'dicing', tip: L('沿著格線把一整片晶圓切成一顆顆小晶片。', 'Cut along the grid lines to split the wafer into little chips.'), why: L('一片晶圓上有幾百顆晶片，切開才能各自裝殼。', 'A wafer holds hundreds of chips; cut them apart to package each one.') },
+  { name: L('包裝品檢', 'Pack & Check'), real: L('封裝測試', 'Packaging & test'), icon: 'box', stage: 3, action: 'package', tip: L('把小晶片裝進外殼，測試合格的才能出貨。', 'Put each chip in a case. Only chips that pass the test can ship.'), why: L('裝好外殼再測一次，確定到客人手上能正常用。', 'After packaging, test again so it works in the customer hands.') }
 ];
 STATIONS.forEach((s, i) => {
   s.idx = i;
@@ -1031,7 +1068,7 @@ function startShift(i, testMode) {
     served: 0, expired: 0, deliveries: [],
     order: null,
     player: { x: 480, y: 340, tx: 480, ty: 340, slide: 0, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
-    wafer: null, action: null, pending: null, target: null,
+    wafer: null, action: null, pending: null, target: null, card: null,
     paused: false, msg: L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), msgT: 3, msgColor: '#ffffff',
     eventT: 30 - curShift * 3, eventWarn: false,
     lastWarn: 999, orderWarn: 999,
@@ -1101,6 +1138,7 @@ function finishShift() {
 function updateShift(dt) {
   if (!shift) { backToMap(); return; }
   if (shift.paused) return;
+  if (shift.card != null) return;   // 知識卡打開時，班次時間、耐心、設備全部暫停
   if (shift.phase === 'prep') {
     shift.prepT -= dt;
     if (shift.prepT <= 0) {
@@ -1114,6 +1152,11 @@ function updateShift(dt) {
     shift.endT -= dt;
     if (shift.endT <= 0) finishShift();
     return;
+  }
+  // 第一次走到沒看過的工站：先停下來看一張知識卡。
+  if (!shift.test && !shift.action) {
+    const ci = nearbyUnseenStation();
+    if (ci >= 0) { openCard(ci); return; }
   }
   shift.time = Math.max(0, shift.time - dt);
   if (shift.time <= 0) { endShift(false); return; }
@@ -1498,6 +1541,31 @@ function drawShift() {
     BTNS.length = 0;
     drawPauseOverlay();
   }
+  if (shift.card != null) drawKnowledgeCard();
+}
+
+function drawKnowledgeCard() {
+  const i = shift.card, s = STATIONS[i], st = STAGES[s.stage - 1];
+  BTNS.length = 0;
+  ctx.save();
+  ctx.fillStyle = 'rgba(15,32,54,.58)'; ctx.fillRect(0, 0, W, H);
+  card(200, 70, 560, 420, '#ffffff', INK, 22);
+  fillRR(200, 70, 560, 70, 20, st.edge);
+  fillRR(200, 110, 560, 30, 0, st.edge);
+  drawMiniIcon(s.icon, 238, 105, 15);
+  text('STEP ' + (i + 1) + ' · ' + s.name, 270, 101, 22, '#ffffff', 'left', '900', st.deep, 5);
+  text(L('第一次到這站', 'First visit'), 738, 101, 13, '#ffffff', 'right', '800', st.deep, 3);
+  text(L('這站在做什麼？', 'What happens here?'), 228, 168, 15, st.deep, 'left', '900');
+  wrapText(s.tip, 228, 192, 504, 14, 20, '#33475f', '700', 'left');
+  text(L('為什麼要做這一步？', 'Why do we do it?'), 228, 244, 15, st.deep, 'left', '900');
+  wrapText(s.why || '', 228, 268, 504, 14, 20, '#33475f', '700', 'left');
+  text(L('怎麼玩？', 'How to play'), 228, 320, 15, st.deep, 'left', '900');
+  wrapText(s.auto
+    ? L('走過去按 E 或點擊，把晶圓放進去；看到「完成」再回來按 E 取出。', 'Press E or click to load. When it says done, come back and press E to collect.')
+    : L('走過去按 E 或點擊開始，照畫面上的提示完成小遊戲。', 'Press E or click to start, then follow the on-screen mini-game.'),
+    228, 344, 504, 14, 20, '#33475f', '700', 'left');
+  button('cardok', 370, 430, 220, 44, L('知道了！', 'Got it!'), () => dismissCard(), { color: 'yellow', size: 18, radius: 13 });
+  ctx.restore();
 }
 
 function drawKitchen() {
@@ -1846,14 +1914,18 @@ function drawDoneOverlay() {
 }
 function drawPauseOverlay() {
   ctx.save(); ctx.fillStyle = 'rgba(15,32,54,.62)'; ctx.fillRect(0, 0, W, H);
-  card(318, 132, 324, 272, '#ffffff', INK, 20);
-  text(L('暫停中', 'Paused'), 480, 176, 28, INK, 'center', '900');
-  text(L('產線暫時停一下，時間也暫停', 'The line is on hold. The clock is stopped too.'), 480, 208, 13, '#5b7186', 'center', '600');
-  button('resume', 368, 232, 224, 44, L('繼續生產 ▶', 'Resume ▶'), () => { Sfx.click(); shift.paused = false; }, { color: 'yellow', size: 18, radius: 13 });
-  button('pmap', 368, 288, 224, 40, L('◀ 回到班表', '◀ Back to Shifts'), () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
-  muteButton(368, 342);
-  text(L('音效開關', 'Sound'), 414, 362, 12, '#5b7186', 'left', '700');
-  speedButton(484, 342, 108, 40);
+  card(318, 100, 324, 368, '#ffffff', INK, 20);
+  text(L('暫停中', 'Paused'), 480, 144, 28, INK, 'center', '900');
+  text(L('產線暫時停一下，時間也暫停', 'The line is on hold. The clock is stopped too.'), 480, 176, 13, '#5b7186', 'center', '600');
+  button('resume', 368, 208, 224, 44, L('繼續生產 ▶', 'Resume ▶'), () => { Sfx.click(); shift.paused = false; }, { color: 'yellow', size: 18, radius: 13 });
+  button('pmap', 368, 262, 224, 40, L('◀ 回到班表', '◀ Back to Shifts'), () => { Sfx.click(); shift = null; backToMap(); }, { color: 'white', size: 16, radius: 12 });
+  button('preseen', 368, 312, 224, 40, L('重看知識卡', 'Replay station cards'), () => {
+    Sfx.click(); resetSeen();
+    say(L('已重設知識卡：下次走到工站會再顯示一次', 'Station cards reset: they will show again when you visit a station.'), '#d4ffc4');
+  }, { color: 'white', size: 15, radius: 12 });
+  muteButton(368, 368);
+  text(L('音效開關', 'Sound'), 414, 388, 12, '#5b7186', 'left', '700');
+  speedButton(484, 368, 108, 40);
   ctx.restore();
 }
 
@@ -2526,6 +2598,7 @@ function onDown(x, y) {
   if (scene === 'TITLE' || scene === 'BRIEFING' || scene === 'RESULT' || scene === 'FINAL') return;
   if (scene === 'MAP') { mapHit(x, y); return; }
   if (scene === 'PLAY' && shift) {
+    if (shift.card != null) return;
     if (shift.paused || shift.phase === 'prep' || shift.phase === 'done') return;
     if (shift.action) {
       if (shift.action.down) shift.action.down(x, y);
@@ -2536,6 +2609,7 @@ function onDown(x, y) {
 }
 function onMove(x, y) {
   if (scene !== 'PLAY' || !shift || shift.paused) return;
+  if (shift.card != null) return;
   if (shift.action) { if (shift.action.move) shift.action.move(x, y); return; }
   if (pointer.down && !shift.pending && shift.phase === 'play') {
     shift.target = { x: clamp(x, 42, 918), y: clamp(y, 100, 518) };
@@ -2560,6 +2634,10 @@ function keyDown(k, repeat) {
   if (scene === 'RESULT') { if (!repeat && k === 'Enter') { Sfx.click(); resultNext(); } return; }
   if (scene === 'FINAL') { if (!repeat && k === 'Enter') { Sfx.click(); backToMap(); } return; }
   if (scene === 'PLAY' && shift) {
+    if (shift.card != null) {
+      if (!repeat && (k === 'e' || k === 'E' || k === ' ' || k === 'Enter')) dismissCard();
+      return;
+    }
     if (shift.paused) return;
     if (shift.phase !== 'play') return;
     if (shift.action) {
@@ -3005,6 +3083,34 @@ function simTest() {
   goScene('MAP');
   return errs;
 }
+function cardTest() {
+  // 知識卡：第一次靠近工站要打開、打開時時間停止、關掉後時間恢復。
+  const errs = [];
+  let raw = null;
+  try { raw = localStorage.getItem(SEEN_KEY); } catch (e) {}
+  const snap = new Set(seenStations);
+  try {
+    resetSeen();
+    startShift(0, false);
+    for (let k = 0; k < 60 && shift && shift.phase === 'prep'; k++) updateShift(0.05);
+    shift.player.x = STATIONS[0].x; shift.player.y = STATIONS[0].approachY;
+    updateShift(0.05);
+    if (shift.card == null) errs.push('card did not open');
+    if (!seenStations.has(0)) errs.push('card not recorded as seen');
+    const t0 = shift.time;
+    for (let k = 0; k < 30; k++) updateShift(0.05);
+    if (Math.abs(shift.time - t0) > 0.0001) errs.push('time moved while card open');
+    dismissCard();
+    updateShift(0.05);
+    if (shift.card != null) errs.push('card did not close');
+    if (!(shift.time < t0)) errs.push('time did not resume');
+  } catch (e) { errs.push('exception: ' + e.message); }
+  seenStations = snap;
+  try { if (raw === null) localStorage.removeItem(SEEN_KEY); else localStorage.setItem(SEEN_KEY, raw); } catch (e) {}
+  shift = null;
+  goScene('MAP');
+  return errs;
+}
 function navTest() {
   store.scores = new Array(3).fill(null);
   result = null; shift = null;
@@ -3106,6 +3212,10 @@ function runSelfTest() {
   const sm = simTest();
   out.checks.sim = sm.length === 0;
   if (sm.length) out.errors.push(...sm.map((e) => 'sim: ' + e));
+  // first-visit knowledge cards
+  const ct = cardTest();
+  out.checks.cards = ct.length === 0;
+  if (ct.length) out.errors.push(...ct.map((e) => 'card: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3132,7 +3242,7 @@ function runSelfTest() {
   out.checks.draws = out.draws.length === 0;
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
-  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package && out.checks.slice && out.checks.fxLayout && out.checks.sim;
+  out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.package && out.checks.slice && out.checks.fxLayout && out.checks.sim && out.checks.cards;
   store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
@@ -3185,6 +3295,14 @@ function applyDemo() {
     for (let k = 0; k < n; k++) update(0.05);
     return true;
   }
+  if (d === 'card') {
+    const step = clamp((parseInt(qs.get('step') || '1', 10) || 1) - 1, 0, 11);
+    startShift(lv, true);
+    shift.player.x = STATIONS[step].x;
+    shift.player.y = STATIONS[step].approachY;
+    shift.card = step;
+    return true;
+  }
   if (d === 'result') {
     store.scores[lv] = 81;
     result = { idx: lv, def: SHIFTS[lv], score: 90, stars: 3, prevBest: 81, record: true, served: SHIFTS[lv].goal, goal: SHIFTS[lv].goal, avgQ: 87, expired: 0, timeLeft: 45, complete: true, verdict: L('完美出貨！廠長都驚呆了！', 'Perfect delivery! The fab manager is speechless!'), shown: 90, t: 2, sfxStar: 2, confetti: false };
@@ -3198,6 +3316,7 @@ function applyDemo() {
 }
 
 loadStore();
+loadSeen();
 applyDemo();
 requestAnimationFrame(frame);
 
