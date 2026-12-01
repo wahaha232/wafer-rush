@@ -3025,7 +3025,6 @@ function machineTest() {
   goScene('MAP'); shift = null;
   return errs;
 }
-<<<<<<< HEAD
 function fxLayoutTest() {
   // 操作面板開啟＋耐心偏低＋連擊大字：這些新畫法都要能正常畫出來。
   const errs = [];
