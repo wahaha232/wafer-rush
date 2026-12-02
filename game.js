@@ -654,18 +654,18 @@ const SHIFTS = [
 ];
 
 const STATIONS = [
-  { name: L('洗沙子', 'Wash Sand'), real: L('矽純化', 'Purify silicon'), icon: 'sand', stage: 1, action: 'purify', tip: L('把沙子裡的髒東西洗掉，矽要非常非常純才能做晶片。', 'Wash out the dirt. Silicon must be super pure to make chips.'), why: L('沙子裡的雜質會讓晶片出錯，越純越穩。', 'Impurities make chips fail, so purer silicon is more reliable.') },
-  { name: L('拉晶棒', 'Pull Crystal'), real: L('長晶', 'Crystal growth'), icon: 'crystal', stage: 1, action: 'crystal', tip: L('把熔化的矽像拉麥芽糖一樣慢慢往上拉，變成一根大晶棒。', 'Slowly pull melted silicon up, like stretching taffy, into a big crystal rod.'), why: L('把散沙變成一整根整齊的晶體，之後才切得出平整薄片。', 'Turning loose sand into one neat crystal makes flat wafers possible.') },
-  { name: L('切薄片', 'Slice'), real: L('晶圓切片', 'Wafer slicing'), icon: 'saw', stage: 1, action: 'slice', tip: L('把晶棒切成像餅乾一樣的薄片，這一片就叫「晶圓」。', 'Slice the rod into thin discs like crackers. Each disc is called a wafer.'), why: L('整根晶棒太厚，要切成薄片才能一層一層做電路。', 'The rod is too thick; thin slices are the base for building circuits.') },
-  { name: L('磨成鏡面', 'Polish'), real: L('研磨拋光', 'Polishing'), icon: 'polish', stage: 1, action: 'polish', tip: L('把表面磨得比鏡子還平，電路才畫得上去。', 'Polish it flatter than a mirror so circuits can be drawn on it.'), why: L('表面不平，電路會印歪，所以要先磨平。', 'An uneven surface prints crooked circuits, so polish it first.') },
-  { name: L('長保護膜', 'Grow Film'), real: L('氧化', 'Oxidation'), icon: 'oven', stage: 2, action: 'thermal', tip: L('放進高溫爐，讓表面長出一層薄薄的保護膜。', 'Bake it in a hot oven so a thin protective film grows on top.'), why: L('先鋪一層保護層，後面才能挑地方挖線路。', 'A protective layer lets you carve the circuit where you want.') },
-  { name: L('塗感光膠', 'Coat'), real: L('光阻塗佈', 'Light-sensitive coat'), icon: 'drop', stage: 2, action: 'coating', tip: L('在中間滴一滴「照到光會變化」的膠，再快速旋轉把它甩平。', 'Drop light-sensitive goo in the middle and spin it flat.'), why: L('這層膠照到光會變化，電路圖案才印得上去。', 'This coat reacts to light so the circuit pattern can be printed.') },
-  { name: L('照光印電路', 'Print Circuit'), real: L('曝光', 'Light printing'), icon: 'mask', stage: 2, action: 'exposure', tip: L('像洗照片一樣，用光把電路圖案印上去，位置要對得很準。', 'Like developing a photo, light prints the circuit. Line it up exactly.'), why: L('用光把電路圖案印到晶圓上，就像洗照片。', 'Light prints the circuit onto the wafer, like developing a photo.') },
-  { name: L('挖出線路', 'Carve'), real: L('蝕刻', 'Etching'), icon: 'etch', stage: 2, action: 'etch', tip: L('把沒被保護的地方挖掉，留下電路的形狀。', 'Carve away the unprotected parts to leave the circuit shape.'), why: L('把不要的部分挖掉，留下來的線就是電路。', 'Carve away the extra material so the remaining lines become the circuit.') },
-  { name: L('打入原子', 'Add Atoms'), real: L('離子植入', 'Doping'), icon: 'ion', stage: 2, action: 'implant', tip: L('把特別的原子打進矽裡，矽才能照我們的意思導電。', 'Shoot special atoms into the silicon so it carries electricity the way we want.'), why: L('加入特定原子，矽才會照設計導電。', 'Adding the right atoms makes silicon conduct the way the design needs.') },
-  { name: L('找瑕疵', 'Find Flaws'), real: L('檢測', 'Inspection'), icon: 'scan', stage: 2, action: 'inspect', tip: L('用放大鏡檢查有沒有灰塵、刮傷或畫歪的地方。', 'Check with a magnifier for dust, scratches or crooked lines.'), why: L('先挑出壞晶片，才不會把不良品交給客人。', 'Catch bad chips early so customers never get them.') },
-  { name: L('切小晶片', 'Cut Chips'), real: L('晶圓切割', 'Dicing'), icon: 'blade', stage: 3, action: 'dicing', tip: L('沿著格線把一整片晶圓切成一顆顆小晶片。', 'Cut along the grid lines to split the wafer into little chips.'), why: L('一片晶圓上有幾百顆晶片，切開才能各自裝殼。', 'A wafer holds hundreds of chips; cut them apart to package each one.') },
-  { name: L('包裝品檢', 'Pack & Check'), real: L('封裝測試', 'Packaging & test'), icon: 'box', stage: 3, action: 'package', tip: L('把小晶片裝進外殼，測試合格的才能出貨。', 'Put each chip in a case. Only chips that pass the test can ship.'), why: L('裝好外殼再測一次，確定到客人手上能正常用。', 'After packaging, test again so it works in the customer hands.') }
+  { name: L('洗沙子', 'Wash Sand'), real: L('像淘米洗乾淨', 'Like rinsing rice'), icon: 'sand', stage: 1, action: 'purify', tip: L('把沙子裡的髒東西洗掉，矽要非常非常純才能做晶片。', 'Wash out the dirt. Silicon must be super pure to make chips.'), why: L('沙子裡的髒東西會讓晶片出錯，越乾淨越穩。', 'Impurities make chips fail, so purer silicon is more reliable.') },
+  { name: L('拉晶棒', 'Pull Crystal'), real: L('像拉麥芽糖', 'Like pulling taffy'), icon: 'crystal', stage: 1, action: 'crystal', tip: L('把熔化的矽像拉麥芽糖一樣慢慢往上拉，變成一根大晶棒。', 'Slowly pull melted silicon up, like stretching taffy, into a big crystal rod.'), why: L('把散沙變成一整根整齊的晶體，之後才切得出平整薄片。', 'Turning loose sand into one neat crystal makes flat wafers possible.') },
+  { name: L('切薄片', 'Slice'), real: L('像切餅乾', 'Like cutting cookies'), icon: 'saw', stage: 1, action: 'slice', tip: L('把晶棒切成像餅乾一樣的薄片，這一片就叫「晶圓」。', 'Slice the rod into thin discs like crackers. Each disc is called a wafer.'), why: L('整根晶棒太厚，要切成薄片才能一層一層做電路。', 'The rod is too thick; thin slices are the base for building circuits.') },
+  { name: L('磨成鏡面', 'Polish'), real: L('磨到像鏡子', 'Shiny as a mirror'), icon: 'polish', stage: 1, action: 'polish', tip: L('把表面磨得比鏡子還平，電路才畫得上去。', 'Polish it flatter than a mirror so circuits can be drawn on it.'), why: L('表面不平，電路會印歪，所以要先磨平。', 'An uneven surface prints crooked circuits, so polish it first.') },
+  { name: L('長保護膜', 'Grow Film'), real: L('像烤出一層脆皮', 'Like baking a crust'), icon: 'oven', stage: 2, action: 'thermal', tip: L('放進高溫爐，讓表面長出一層薄薄的保護膜。', 'Bake it in a hot oven so a thin protective film grows on top.'), why: L('先鋪一層保護層，後面才能挑地方挖線路。', 'A protective layer lets you carve the circuit where you want.') },
+  { name: L('塗感光膠', 'Coat'), real: L('像甩披薩麵皮', 'Like spinning dough'), icon: 'drop', stage: 2, action: 'coating', tip: L('在中間滴一滴「照到光會變化」的膠，再快速旋轉把它甩平。', 'Drop light-sensitive goo in the middle and spin it flat.'), why: L('這層膠照到光會變化，電路圖案才印得上去。', 'This coat reacts to light so the circuit pattern can be printed.') },
+  { name: L('照光印電路', 'Print Circuit'), real: L('像洗照片', 'Like printing photos'), icon: 'mask', stage: 2, action: 'exposure', tip: L('像洗照片一樣，用光把電路圖案印上去，位置要對得很準。', 'Like developing a photo, light prints the circuit. Line it up exactly.'), why: L('用光把電路圖案印到晶圓上，就像洗照片。', 'Light prints the circuit onto the wafer, like developing a photo.') },
+  { name: L('挖出線路', 'Carve'), real: L('像刻印章', 'Like carving a stamp'), icon: 'etch', stage: 2, action: 'etch', tip: L('把沒被保護的地方挖掉，留下電路的形狀。', 'Carve away the unprotected parts to leave the circuit shape.'), why: L('把不要的部分挖掉，留下來的線就是電路。', 'Carve away the extra material so the remaining lines become the circuit.') },
+  { name: L('打入原子', 'Add Atoms'), real: L('像醃肉入味', 'Like marinating meat'), icon: 'ion', stage: 2, action: 'implant', tip: L('把特別的原子打進矽裡，電才會照我們想要的路線跑。', 'Shoot special atoms into the silicon so it carries electricity the way we want.'), why: L('加一點特別的原子，電才會乖乖照設計走。', 'Adding the right atoms makes silicon conduct the way the design needs.') },
+  { name: L('找瑕疵', 'Find Flaws'), real: L('像挑水果', 'Like picking fruit'), icon: 'scan', stage: 2, action: 'inspect', tip: L('用放大鏡檢查有沒有灰塵、刮傷或畫歪的地方。', 'Check with a magnifier for dust, scratches or crooked lines.'), why: L('先挑出壞晶片，才不會把不良品交給客人。', 'Catch bad chips early so customers never get them.') },
+  { name: L('切小晶片', 'Cut Chips'), real: L('像切巧克力', 'Like cutting fudge'), icon: 'blade', stage: 3, action: 'dicing', tip: L('沿著格線把一整片晶圓切成一顆顆小晶片。', 'Cut along the grid lines to split the wafer into little chips.'), why: L('一片晶圓上有幾百顆晶片，切開才能各自裝殼。', 'A wafer holds hundreds of chips; cut them apart to package each one.') },
+  { name: L('包裝品檢', 'Pack & Check'), real: L('像裝便當再試吃', 'Pack it, then test it'), icon: 'box', stage: 3, action: 'package', tip: L('把小晶片裝進外殼，測試合格的才能出貨。', 'Put each chip in a case. Only chips that pass the test can ship.'), why: L('裝好外殼再測一次，確定到客人手上能正常用。', 'After packaging, test again so it works in the customer hands.') }
 ];
 STATIONS.forEach((s, i) => {
   s.idx = i;
@@ -1080,7 +1080,7 @@ function addCombo() {
   else if (combo > 8 && combo % 5 === 0) { FX.combo('COMBO ×' + combo + L('！', '!')); Sfx.combo(combo); }
 }
 function breakCombo() {
-  if (combo >= 3) FX.text(480, 144, L('COMBO 中斷', 'COMBO BROKEN'), '#ff9a9a', 16);
+  if (combo >= 3) FX.text(480, 144, L('連擊中斷', 'COMBO BROKEN'), '#ff9a9a', 16);
   combo = 0;
 }
 function say(msg, color) {
@@ -2492,7 +2492,7 @@ function A_dicing() {
 
 /* 12. 封裝測試：判斷合格 */
 function A_package() {
-  const o = { title: L('這顆晶片能出貨嗎？', 'Can this chip ship?'), tip: L('點 PASS／FAIL，或按 →／←', 'Click PASS / FAIL, or press → / ←'), limit: 3.0, done: false, t: 0 };
+  const o = { title: L('這顆晶片能出貨嗎？', 'Can this chip ship?'), tip: L('點「合格」或「不合格」，或按 →／←', 'Click PASS / FAIL, or press → / ←'), limit: 3.0, done: false, t: 0 };
   let v = rand(3.26, 3.35), le = rand(10, 32), te = rand(44, 70), bad = Math.random() < 0.45;
   let answered = false, correct = false, answeredAt = 0;
   if (bad) {
@@ -2540,8 +2540,8 @@ function A_package() {
       text(s.val, AL + 382, y + 16, 16, valc, 'right', '900');
     });
     if (!answered) {
-      button('apass', AL + 162, AT + 146, 108, 44, 'PASS ✓', () => choose(true), { color: 'green', size: 13, radius: 9 });
-      button('afail', AL + 288, AT + 146, 108, 44, 'FAIL ✗', () => choose(false), { color: 'red', size: 13, radius: 9 });
+      button('apass', AL + 162, AT + 146, 108, 44, L('合格 ✓', 'PASS ✓'), () => choose(true), { color: 'green', size: 13, radius: 9 });
+      button('afail', AL + 288, AT + 146, 108, 44, L('不合格 ✗', 'FAIL ✗'), () => choose(false), { color: 'red', size: 13, radius: 9 });
     } else {
       text(correct ? L('判斷正確！', 'Correct!') : L('判斷錯誤！', 'Wrong!'), ACX, AT + 172, 14, correct ? '#2f7a45' : '#b5352b', 'center', '900');
     }
@@ -2792,7 +2792,7 @@ function onDown(x, y) {
       syncOrder();
       Sfx.click();
       const r = routeOf(shift.orders[oi].route);
-      say(L('改做 ', 'Targeting ') + r.name + L(' 路線：拿晶圓時會做這個路線', ' route: new wafers use this route'), '#ffffff');
+      say(L('改做 ', 'Now making ') + r.chip + L('：新拿的晶圓會做這種', ': new wafers will be this type'), '#ffffff');
       return;
     }
     if (shift.touchBtn && Math.hypot(x - shift.touchBtn.x, y - shift.touchBtn.y) <= shift.touchBtn.r + 4) {
