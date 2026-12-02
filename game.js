@@ -166,11 +166,42 @@ const LEGACY_SAVE_KEY = 'waferfab_v1';
 const store = { scores: new Array(3).fill(null), best: 0 };
 let saveEnabled = true;
 
+/* ---------------- 輕鬆模式（給小朋友、第一次玩的人） ----------------
+   開關存在 EASY_KEY；輕鬆模式的成績另外存在 EASY_SAVE_KEY（格式同 v2），
+   不會跟一般模式的最高分、解鎖混在一起。 */
+const EASY_KEY = 'waferfab_easy';
+const EASY_SAVE_KEY = 'waferfab_easy_v2';
+const EASY = {
+  time: 1.4,          // 班次時間 ×1.4
+  patience: 1.6,      // 客人耐心 ×1.6
+  action: 1.5,        // 小遊戲時間 ×1.5
+  orders: [1, 1, 2],  // 同時的訂單數（一般模式 1／2／3）
+  autoQMin: 80        // 自動設備放久了品質最低 80，也不會燒壞
+};
+let easyMode = false;
+try {
+  if (/[?&]easy=1/.test(location.search)) easyMode = true;
+  else easyMode = localStorage.getItem(EASY_KEY) === '1';
+} catch (e) { /* 無法讀取時用一般模式 */ }
+function activeSaveKey() { return easyMode ? EASY_SAVE_KEY : SAVE_KEY; }
+function setEasyMode(on) {
+  easyMode = !!on;
+  try { localStorage.setItem(EASY_KEY, easyMode ? '1' : '0'); } catch (e) { /* ignore */ }
+  loadStore();
+}
+function shiftDef(i) {
+  const d = SHIFTS[clamp(i, 0, 2)];
+  if (!easyMode) return d;
+  return Object.assign({}, d, { time: Math.round(d.time * EASY.time), patience: Math.round(d.patience * EASY.patience) });
+}
+
 function loadStore() {
+  store.scores = new Array(3).fill(null);
+  store.best = 0;
   try {
-    let raw = localStorage.getItem(SAVE_KEY);
+    let raw = localStorage.getItem(activeSaveKey());
     let migrate = false;
-    if (!raw) {
+    if (!raw && !easyMode) {
       // 沒有 v2 時才讀舊版 v1：3 班格式才搬過來，舊的 12 關格式直接忽略。
       // 不刪除 v1，舊版本仍可讀回自己的進度。
       raw = localStorage.getItem(LEGACY_SAVE_KEY);
@@ -197,7 +228,7 @@ function loadStore() {
 function saveStore() {
   if (!saveEnabled) return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ scores: store.scores, best: clamp(store.best, 0, 100) }));
+    localStorage.setItem(activeSaveKey(), JSON.stringify({ scores: store.scores, best: clamp(store.best, 0, 100) }));
   } catch (e) { /* 私密模式等情况下靜默失敗 */ }
 }
 
@@ -683,6 +714,10 @@ const MAX_WAFERS = 4;     // 產線上同時最多幾片晶圓
 STATIONS.forEach((s, i) => { s.auto = AUTO_DUR[i] != null; s.dur = AUTO_DUR[i] || 0; });
 const SHELVES = [360, 480, 600].map((x) => ({ x, y: 283, w: 56, h: 36 }));
 function autoQ(t) {
+  if (easyMode) return Math.max(EASY.autoQMin, autoQNormal(t));
+  return autoQNormal(t);
+}
+function autoQNormal(t) {
   if (t <= AUTO_PERFECT) return 100;
   if (t <= AUTO_GRACE) return lerp(100, 60, (t - AUTO_PERFECT) / (AUTO_GRACE - AUTO_PERFECT));
   return 40;
@@ -734,6 +769,13 @@ function button(id, x, y, w, h, label, fn, opt) {
 function speedButton(x, y, w, h) {
   // 點一下切換下一檔速度：0.5× → 0.75× → 1× → 1.25× → 1.5×
   return button('speed', x, y, w || 112, h || 44, L('速度 ', 'Speed ') + speedLabel(), () => { Sfx.click(); cycleSpeed(); }, { color: gameSpeed === 1 ? 'white' : 'blue', size: 16, radius: 13 });
+}
+function easyButton(x, y, w, h) {
+  return button('easy', x, y, w || 150, h || 44, (w || 150) >= 190 ? (easyMode ? L('輕鬆模式 ✓（點我換）', 'Easy mode ✓ (tap)') : L('一般模式（點我換輕鬆）', 'Normal (tap for Easy)')) : (easyMode ? L('輕鬆模式 ✓', 'Easy ✓') : L('一般模式', 'Normal')), () => {
+    Sfx.click();
+    setEasyMode(!easyMode);
+    FX.text(x + (w || 150) / 2, y + (h || 44) + 24, easyMode ? L('時間變多、機器不會壞', 'More time, machines never break') : L('一般難度', 'Normal difficulty'), '#2f6fb0', 15);
+  }, { color: easyMode ? 'green' : 'white', size: 16, radius: 13 });
 }
 function muteButton(x, y) {
   const b = button('mute', x, y, 46, 44, '', () => toggleMute(), { color: 'white', radius: 13 });
@@ -921,9 +963,9 @@ function drawTitle() {
   }
   const hasProgress = store.scores.some((v) => v !== null);
   button('start', 330, 356, 300, 60, hasProgress ? L('繼續班表 ▶', 'Continue ▶') : L('開始遊戲 ▶', 'Start Game ▶'), () => { Sfx.click(); goScene('MAP'); }, { color: 'yellow', size: 25, radius: 18 });
-  text(L('歷史最佳合格率：', 'Best pass rate: ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')), 480, 448, 18, '#214a6b', 'center', '800');
-  text(L('完成班次：', 'Shifts cleared: ') + store.scores.filter((v) => v !== null).length + ' / 3', 480, 474, 15, '#3b6b8c', 'center', '700');
-  text(L('WASD / 方向鍵移動　·　E / Space 互動　·　M 靜音', 'WASD / Arrows to move  ·  E / Space to interact  ·  M to mute'), 480, 510, 15, '#355d7a', 'center', '700');
+  easyButton(380, 424, 200, 40);
+  text(L('歷史最佳合格率：', 'Best pass rate: ') + (store.best > 0 ? store.best.toFixed(1) + '%' : L('—', '—')) + L('　·　完成班次：', '  ·  Shifts cleared: ') + store.scores.filter((v) => v !== null).length + ' / 3', 480, 488, 15, '#214a6b', 'center', '800');
+  text(L('WASD / 方向鍵移動　·　E / Space 互動　·　M 靜音', 'WASD / Arrows to move  ·  E / Space to interact  ·  M to mute'), 480, 516, 14, '#355d7a', 'center', '700');
   muteButton(902, 10);
   langButton(834, 10);
   speedButton(716, 10);
@@ -939,10 +981,12 @@ function drawMap() {
   muteButton(902, 10);
   langButton(834, 10);
   speedButton(14, 474, 150, 44);
+  easyButton(14, 420, 150, 44);
   text(L('每一班都要把晶圓走完 12 個步驟，品質越好，合格率越高！', 'Every shift takes each wafer through all 12 steps. Better quality, higher pass rate!'), 480, 76, 13, '#3d6582', 'center', '700');
 
   const nextIdx = allDone() ? -1 : nextUnfinished();
-  SHIFTS.forEach((sh, i) => {
+  SHIFTS.forEach((base, i) => {
+    const sh = shiftDef(i);
     const c = MAP_CARDS[i];
     const st = STAGES[sh.stage - 1];
     const unlocked = i < unlockedCount();
@@ -996,7 +1040,7 @@ function mapHit(x, y) {
 
 /* ---------------- briefing ---------------- */
 function drawBriefing() {
-  const sh = SHIFTS[selectedShift];
+  const sh = shiftDef(selectedShift);
   const st = STAGES[sh.stage - 1];
   drawBackdrop({ top: '#f7fdff', bottom: st.bg });
   button('home', 14, 12, 104, 44, L('← 班表', '← Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 16, radius: 11 });
@@ -1041,8 +1085,10 @@ function drawBriefing() {
   text(L('原料', 'Sand'), 310, stripY,12, '#5d7187', 'center', '800');
   text(L('出貨', 'Ship'), 344 + 12 * 45, stripY,12, '#5d7187', 'center', '800');
 
-  text(L('新玩法：標「自動」的設備放入晶圓就會自己跑，跑完要及時取出，放太久會報廢；晶圓可以先放在中間的暫存台。', 'AUTO machines run on their own. Collect in time or the wafer is scrapped. Park wafers on the middle racks.'), 480, 440, 12, '#5a7287', 'center', '700');
-  text(L('訂單：每張要一種晶片，只能交同種的。工站上標「×2」的那步算分加倍。點上方訂單卡換目標。', 'Orders: each wants one chip type; only that type fills it. Steps marked x2 count double. Tap an order card to switch.'), 480, 460, 12, '#2f6fb0', 'center', '800');
+  if (easyMode) text(L('輕鬆模式：標「自動」的機器放進去就會自己做，做好再回來拿，不會壞掉。', 'Easy mode: AUTO machines work by themselves. Come back when done. Nothing breaks.'), 480, 440, 12, '#2f7a45', 'center', '800');
+  else text(L('新玩法：標「自動」的設備放入晶圓就會自己跑，跑完要及時取出，放太久會報廢；晶圓可以先放在中間的暫存台。', 'AUTO machines run on their own. Collect in time or the wafer is scrapped. Park wafers on the middle racks.'), 480, 440, 12, '#5a7287', 'center', '700');
+  if (easyMode) text(L('訂單：每張要一種晶片，做好交給要那種晶片的客人。點上方訂單卡換目標。', 'Orders: each wants one chip type. Deliver the right type. Tap an order card to switch.'), 480, 460, 12, '#2f6fb0', 'center', '800');
+  else text(L('訂單：每張要一種晶片，只能交同種的。工站上標「×2」的那步算分加倍。點上方訂單卡換目標。', 'Orders: each wants one chip type; only that type fills it. Steps marked x2 count double. Tap an order card to switch.'), 480, 460, 12, '#2f6fb0', 'center', '800');
 
   button('toMap', 278, 486, 168, 44, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
   button('go', 494, 482, 226, 46, L('開工！ ▶', 'Start Shift! ▶'), () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
@@ -1067,7 +1113,7 @@ const ROUTES = [
 const ROUTE_MAP = {};
 ROUTES.forEach((r) => { ROUTE_MAP[r.key] = r; });
 const routeOf = (k) => ROUTE_MAP[k] || ROUTES[0];
-const isRouteFocus = (k, idx) => routeOf(k).focus.indexOf(idx) >= 0;
+const isRouteFocus = (k, idx) => !easyMode && routeOf(k).focus.indexOf(idx) >= 0;
 const ORDERS_PER_SHIFT = [1, 2, 3];   // 早班 1 張、中班 2 張、夜班 3 張訂單同時存在
 let orderSeq = 0;
 
@@ -1094,7 +1140,7 @@ function boxOf(o) { return { x: o.x - o.w / 2, y: o.y - o.h / 2, w: o.w, h: o.h 
 
 function startShift(i, testMode) {
   curShift = clamp(i, 0, 2);
-  const def = SHIFTS[curShift];
+  const def = shiftDef(curShift);
   combo = 0; maxCombo = 0;
   FX.reset();
   shift = {
@@ -1107,14 +1153,14 @@ function startShift(i, testMode) {
     player: { x: 480, y: 340, tx: 480, ty: 340, slide: 0, dir: { x: 0, y: 1 }, walk: 0, moving: false, working: false, mood: 'happy' },
     wafer: null, action: null, pending: null, target: null, touchE: false, touchBtn: null, card: null,
     paused: false, msg: L('先到左側原料砂區拿一片晶圓', 'Grab a wafer from the Raw Sand on the left'), msgT: 3, msgColor: '#ffffff',
-    eventT: 30 - curShift * 3, eventWarn: false,
+    eventT: easyMode ? 0 : 30 - curShift * 3, eventWarn: false,
     lastWarn: 999, orderWarn: 999,
     endT: 0, success: false, test: !!testMode,
     st: STATIONS.map(() => ({ wafer: null, mode: 'idle', t: 0, beep: 0 })),
     shelves: SHELVES.map(() => null),
     scrapped: 0
   };
-  shift.routeSlots = shuffledRoutes(ORDERS_PER_SHIFT[clamp(curShift, 0, 2)]);
+  shift.routeSlots = shuffledRoutes((easyMode ? EASY.orders : ORDERS_PER_SHIFT)[clamp(curShift, 0, 2)]);
   shift.orders = shift.routeSlots.map((rk) => makeOrder(rk));
   shift.focus = 0;
   syncOrder();
@@ -1480,7 +1526,7 @@ function updateMachines(dt) {
         Sfx.good();
         FX.text(s.x, s.y - 50, L('完成！快取出', 'Done! Collect it'), '#d4ffc4', 16);
       }
-    } else if (m.mode === 'done' && m.t >= AUTO_GRACE) {
+    } else if (m.mode === 'done' && m.t >= AUTO_GRACE && !easyMode) {
       m.mode = 'hot'; m.beep = 0;
       Sfx.warn();
       say(L('STEP ', 'STEP ') + (i + 1) + '・' + s.name + L(' 放太久了，快取出！', ' has waited too long. Collect it now!'), '#ffc0b0');
@@ -1534,7 +1580,7 @@ function interact(kind, idx) {
     FX.text(SOURCE.x + 70, SOURCE.y - 30, L('拿到晶圓！', 'Got a wafer!'), '#fff6b0', 18);
     Sfx.good();
     const r = routeOf(shift.wafer.route);
-    say(r.hint + L('。先到 1 洗沙子', '. Start at 1 Wash Sand'), '#ffffff');
+    say((easyMode ? L('拿到', 'Got a ') + r.chip : r.hint) + L('。先到 1 洗沙子', '. Start at 1 Wash Sand'), '#ffffff');
     return;
   }
   if (kind === 'shipping') {
@@ -1594,7 +1640,7 @@ function startStationAction(idx) {
   a.station = idx;
   a.t = 0;
   a.done = false;
-  a.limit = Math.max(1.7, a.limit * [1, 0.94, 0.88][shift.idx]);
+  a.limit = Math.max(1.7, a.limit * [1, 0.94, 0.88][shift.idx]) * (easyMode ? EASY.action : 1);
   shift.action = a;
   shift.player.working = true;
   shift.player.mood = 'work';
@@ -3086,7 +3132,7 @@ window.__wf = {
     return this.state();
   },
   reset() {
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+    try { localStorage.removeItem(activeSaveKey()); } catch (e) {}
     store.scores = new Array(3).fill(null);
     store.best = 0;
     result = null; finalData = null; shift = null;
@@ -3516,7 +3562,32 @@ function storageTest() {
     keys.forEach((k, i) => { if (raw[i] === null) localStorage.removeItem(k); else localStorage.setItem(k, raw[i]); });
   }
 }
+function easyTest() {
+  // 輕鬆模式：時間／耐心變多、自動設備不燒壞、沒有 ×2、成績用另一個 key
+  const errs = [];
+  easyMode = true;
+  if (activeSaveKey() !== EASY_SAVE_KEY) errs.push('easy save key ' + activeSaveKey());
+  const d0 = shiftDef(2);
+  if (!(d0.time > SHIFTS[2].time && d0.patience > SHIFTS[2].patience)) errs.push('easy def ' + d0.time + '/' + d0.patience);
+  if (SHIFTS[2].time !== 210.5) errs.push('easy mode mutated SHIFTS');
+  if (isRouteFocus('D', 9)) errs.push('easy still has x2');
+  if (autoQ(60) < EASY.autoQMin) errs.push('easy autoQ ' + autoQ(60));
+  startShift(2, true);
+  if (shift.orders.length !== EASY.orders[2]) errs.push('easy orders ' + shift.orders.length);
+  if (shift.timeMax !== d0.time) errs.push('easy shift time ' + shift.timeMax);
+  if (shift.eventT !== 0) errs.push('easy manager event on');
+  shift.st[4].wafer = { step: 4, q: [80, 80, 80, 80], route: 'A' };
+  shift.st[4].mode = 'done'; shift.st[4].t = 0;
+  for (let k = 0; k < Math.ceil((AUTO_BURN + 5) / 0.05); k++) updateMachines(0.05);
+  if (!shift.st[4].wafer || shift.st[4].mode === 'hot') errs.push('easy machine burned / hot: ' + shift.st[4].mode);
+  easyMode = false;
+  if (activeSaveKey() !== SAVE_KEY) errs.push('normal save key ' + activeSaveKey());
+  if (!isRouteFocus('D', 9)) errs.push('normal lost x2');
+  goScene('MAP'); shift = null;
+  return errs;
+}
 function runSelfTest() {
+  const snapEasy = easyMode; easyMode = false;
   const snapSpeed = gameSpeed; gameSpeed = 1;
   const snapScores = store.scores.slice(), snapBest = store.best, prevSave = saveEnabled;
   saveEnabled = false;
@@ -3587,6 +3658,9 @@ function runSelfTest() {
   const rt = routeTest();
   out.checks.routes = rt.length === 0;
   if (rt.length) out.errors.push(...rt.map((e) => 'route: ' + e));
+  const et = easyTest();
+  out.checks.easy = et.length === 0;
+  if (et.length) out.errors.push(...et.map((e) => 'easy: ' + e));
   // navigation
   out.checks.nav = navTest();
   // storage
@@ -3614,7 +3688,7 @@ function runSelfTest() {
   out.checks.levels = out.levels.every((r) => r.ok);
   out.checks.storageOk = out.checks.storage === true || out.checks.storage === 'skip';
   out.pass = out.errors.length === 0 && out.checks.machines && out.checks.actions && out.checks.chain && out.checks.nav && out.checks.draws && out.checks.levels && out.checks.storageOk && out.checks.stars && out.checks.shiftCount && out.checks.failLock && out.checks.touch && out.checks.cards && out.checks.sim && out.checks.fxLayout && out.checks.slice && out.checks.package && out.checks.routes && out.checks.tap;
-  store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed;
+  store.scores = snapScores; store.best = snapBest; saveEnabled = prevSave; gameSpeed = snapSpeed; easyMode = snapEasy;
   result = null; finalData = null; shift = null;
   goScene('TITLE');
   return out;
