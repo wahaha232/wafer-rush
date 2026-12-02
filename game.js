@@ -1042,7 +1042,7 @@ function drawBriefing() {
   text(L('出貨', 'Ship'), 344 + 12 * 45, stripY,12, '#5d7187', 'center', '800');
 
   text(L('新玩法：標「自動」的設備放入晶圓就會自己跑，跑完要及時取出，放太久會報廢；晶圓可以先放在中間的暫存台。', 'AUTO machines run on their own. Collect in time or the wafer is scrapped. Park wafers on the middle racks.'), 480, 440, 12, '#5a7287', 'center', '700');
-  text(L('多工：同時有好幾張訂單，每張指定一種路線（A 標準／B 高效能／C 低功耗／D 車用）。晶圓路線不符不能交單；點上方訂單卡可切換要做哪張。', 'Multitask: several orders at once, each names a route (A/B/C/D). A wafer only fills a matching route. Click an order card to switch.'), 480, 460, 12, '#2f6fb0', 'center', '800');
+  text(L('訂單：每張要一種晶片，只能交同種的。工站上標「×2」的那步算分加倍。點上方訂單卡換目標。', 'Orders: each wants one chip type; only that type fills it. Steps marked x2 count double. Tap an order card to switch.'), 480, 460, 12, '#2f6fb0', 'center', '800');
 
   button('toMap', 278, 486, 168, 44, L('◀ 班表', '◀ Shifts'), () => { Sfx.click(); backToMap(); }, { color: 'white', size: 17, radius: 12 });
   button('go', 494, 482, 226, 46, L('開工！ ▶', 'Start Shift! ▶'), () => { Sfx.click(); startShift(selectedShift); }, { color: 'yellow', size: 22, radius: 14 });
@@ -1054,18 +1054,20 @@ function drawBriefing() {
    ================================================================ */
 const APANEL = { x: 236, y: 124, w: 488, h: 326 };
 const AINNER = { x: 264, y: 188, w: 432, h: 196 };
-const ORDER_NAMES = [L('手機晶片', 'Phone Chip'), L('AI 晶片', 'AI Chip'), L('車用晶片', 'Auto Chip'), L('記憶體', 'Memory'), L('感測晶片', 'Sensor Chip'), L('電源晶片', 'Power Chip')];
 // 第二階段多工：訂單會指定晶圓路線（A 標準／B 高效能／C 低功耗／D 車用），
 // 只有同路線的晶圓才能交那張訂單。路線由訂單提示決定，取原料時跟著目前聚焦的訂單。
+// focus：這種晶片「算分加倍」的工站（0 起算），工站卡上會標 ×2。
+const ROUTE_FOCUS_WEIGHT = 2;
 const ROUTES = [
-  { key: 'A', name: L('標準', 'Standard'), color: '#8fd9ff', dark: '#2f6fb0', hint: L('標準製程：12 步照順序做完就好', 'Standard process: just finish all 12 steps in order') },
-  { key: 'B', name: L('高效能', 'High Perf'), color: '#ffe16b', dark: '#8a6a00', hint: L('高效能：切薄片要準，磨片要穩', 'High performance: slice precisely and polish steadily') },
-  { key: 'C', name: L('低功耗', 'Low Power'), color: '#a3f2b9', dark: '#2f7a45', hint: L('低功耗：表面要平，塗膠要勻', 'Low power: keep the surface flat and the coating even') },
-  { key: 'D', name: L('車用', 'Automotive'), color: '#ffb0a0', dark: '#a4442f', hint: L('車用：品檢要挑乾淨，不能有瑕疵', 'Automotive: inspection must come out clean') }
+  { key: 'A', name: L('標準', 'Standard'), chip: L('手機晶片', 'Phone Chip'), short: L('手機晶片', 'Phone'), focus: [], color: '#8fd9ff', dark: '#2f6fb0', hint: L('手機晶片：12 步一樣重要，照順序做完', 'Phone chip: all 12 steps count the same') },
+  { key: 'B', name: L('高效能', 'High Perf'), chip: L('AI 晶片', 'AI Chip'), short: L('AI 晶片', 'AI'), focus: [2, 3], color: '#ffe16b', dark: '#8a6a00', hint: L('AI 晶片：切薄片、磨鏡面算分加倍', 'AI chip: Slice and Polish count double') },
+  { key: 'C', name: L('低功耗', 'Low Power'), chip: L('手錶晶片', 'Watch Chip'), short: L('手錶晶片', 'Watch'), focus: [3, 5], color: '#a3f2b9', dark: '#2f7a45', hint: L('手錶晶片：磨鏡面、塗感光膠算分加倍', 'Watch chip: Polish and Coat count double') },
+  { key: 'D', name: L('車用', 'Automotive'), chip: L('車用晶片', 'Car Chip'), short: L('車用晶片', 'Car'), focus: [9, 11], color: '#ffb0a0', dark: '#a4442f', hint: L('車用晶片：找瑕疵、包裝品檢算分加倍', 'Car chip: Find Flaws and Pack & Check count double') }
 ];
 const ROUTE_MAP = {};
 ROUTES.forEach((r) => { ROUTE_MAP[r.key] = r; });
 const routeOf = (k) => ROUTE_MAP[k] || ROUTES[0];
+const isRouteFocus = (k, idx) => routeOf(k).focus.indexOf(idx) >= 0;
 const ORDERS_PER_SHIFT = [1, 2, 3];   // 早班 1 張、中班 2 張、夜班 3 張訂單同時存在
 let orderSeq = 0;
 
@@ -1120,7 +1122,8 @@ function startShift(i, testMode) {
 }
 function makeOrder(routeKey) {
   const max = shift.def.patience;
-  return { id: ++orderSeq, route: ROUTE_MAP[routeKey] ? routeKey : pick(ROUTES).key, name: pick(ORDER_NAMES), patience: max, max, mood: pick(['happy', 'happy', 'wow']) };
+  const route = ROUTE_MAP[routeKey] ? routeKey : pick(ROUTES).key;
+  return { id: ++orderSeq, route, name: routeOf(route).chip, patience: max, max, mood: pick(['happy', 'happy', 'wow']) };
 }
 function slotRoute(i) {
   // 每個訂單欄位的路線在整班固定：出貨後只換客人，產線上的晶圓不會突然變成孤兒。
@@ -1155,9 +1158,13 @@ function waferCompletion(w) {
   if (!x || !x.q) return 0;
   return clamp(x.q.filter((q) => q >= 45).length / 12 * 100, 0, 100);
 }
-function waferAvg() {
-  if (!shift || !shift.wafer || !shift.wafer.q.length) return 0;
-  return shift.wafer.q.reduce((a, b) => a + b, 0) / shift.wafer.q.length;
+function waferAvg(w) {
+  const x = w || (shift && shift.wafer);
+  if (!x || !x.q || !x.q.length) return 0;
+  // 加權平均：這種晶片的「算分加倍」工站權重 ROUTE_FOCUS_WEIGHT，其餘 1。
+  let sum = 0, wt = 0;
+  x.q.forEach((q, i) => { const k = isRouteFocus(x.route, i) ? ROUTE_FOCUS_WEIGHT : 1; sum += q * k; wt += k; });
+  return wt ? sum / wt : 0;
 }
 function nextStationIndex() {
   if (!shift || !shift.wafer) return -1;
@@ -1251,7 +1258,7 @@ function updateShift(dt) {
       o.patience -= dt;
       if (o.patience > 0) continue;
       shift.expired++;
-      const lost = o.name + '・' + routeOf(o.route).name + L(' 路線', ' route');
+      const lost = o.name;
       shift.orders[i] = makeOrder(slotRoute(i));
       if (shift.focus === i) shift.focus = 0;
       breakCombo();
@@ -1527,7 +1534,7 @@ function interact(kind, idx) {
     FX.text(SOURCE.x + 70, SOURCE.y - 30, L('拿到晶圓！', 'Got a wafer!'), '#fff6b0', 18);
     Sfx.good();
     const r = routeOf(shift.wafer.route);
-    say(L('拿到 ', 'Got a ') + r.name + L(' 路線晶圓：先到 STEP 1 洗沙子', ' route wafer: start with STEP 1 Wash Sand'), '#ffffff');
+    say(r.hint + L('。先到 1 洗沙子', '. Start at 1 Wash Sand'), '#ffffff');
     return;
   }
   if (kind === 'shipping') {
@@ -1535,8 +1542,8 @@ function interact(kind, idx) {
     const oi = matchingOrderIndex(held.route);
     if (oi < 0) {
       const r = routeOf(held.route);
-      say(L('目前沒有 ', 'No open order needs the ') + r.name + L(' 路線的訂單：先放暫存台等單', ' route. Park it on a rack and wait for one'), '#ffd0a0');
-      FX.text(SHIPPING.x + 100, SHIPPING.y - 22, L('路線不符', 'Route mismatch'), '#ffb0a0', 15);
+      say(L('目前沒有人要', 'Nobody is waiting for a ') + r.chip + L('：先放暫存台等單', ' right now. Park it on a rack'), '#ffd0a0');
+      FX.text(SHIPPING.x + 100, SHIPPING.y - 22, L('晶片種類不符', 'Wrong chip type'), '#ffb0a0', 15);
       Sfx.bad();
       return;
     }
@@ -1631,7 +1638,7 @@ function deliverWafer(orderIdx) {
   FX.flash('220,255,210');
   FX.burst(SHIPPING.x + 30, SHIPPING.y, ['#8dffa8', '#ffe16b', '#ffffff', '#8fd9ff'], 24, 210, 'star');
   FX.text(SHIPPING.x + 100, SHIPPING.y - 34, L('出貨 +1　', 'Shipped +1  ') + fmtScore(dscore) + L(' 分', ' pts'), '#d4ffc4', 20);
-  FX.text(SHIPPING.x + 100, SHIPPING.y - 8, doneName + L('・', ' · ') + routeOf(route).name + L(' 很滿意！', ' customer is happy!'), '#ffffff', 14);
+  FX.text(SHIPPING.x + 100, SHIPPING.y - 8, doneName + L(' 的客人很滿意！', ' customer is happy!'), '#ffffff', 14);
   shift.orders[idx] = makeOrder(slotRoute(idx));
   if (shift.focus === idx) shift.focus = 0;
   syncOrder();
@@ -1789,6 +1796,12 @@ function drawStation(s, next) {
   text(s.name, s.x, s.y - s.h / 2 + 18, fitSize(s.name, 66, 13, '900', 10), INK, 'center', '900');
   text(s.real, s.x, s.y - s.h / 2 + 34, fitSize(s.real, 110, 12, '700', 10), st.deep, 'center', '700');
   if (s.auto) drawMachineState(s);
+  const fr = shift.wafer ? shift.wafer.route : (focusedOrder() || {}).route;
+  if (fr && isRouteFocus(fr, s.idx)) {
+    const rr = routeOf(fr);
+    fillRR(s.x - s.w / 2 + 5, s.y + s.h / 2 - 21, 28, 16, 6, rr.color, rr.dark, 1.5);
+    text('×2', s.x - s.w / 2 + 19, s.y + s.h / 2 - 13, 12, INK, 'center', '900');
+  }
   if (done && !s.auto) {
     ctx.strokeStyle = '#3ec96b'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(s.x + s.w / 2 - 40, s.y + 5); ctx.lineTo(s.x + s.w / 2 - 34, s.y + 11); ctx.lineTo(s.x + s.w / 2 - 25, s.y - 2); ctx.stroke();
@@ -1862,7 +1875,7 @@ function drawSourceShipping() {
   const fo = focusedOrder();
   if (fo) {
     const r = routeOf(fo.route);
-    text(L('路線 ', 'Route ') + fo.route + '・' + r.name, SOURCE.x + 72, SOURCE.y - 12, 12, r.dark, 'left', '900');
+    text(fo.route + '・' + r.chip, SOURCE.x + 72, SOURCE.y - 12, 12, r.dark, 'left', '900');
   }
   text(L('E 拿晶圓', 'E: grab'), SOURCE.x + 72, SOURCE.y + 8, 12, '#6b5a1e', 'left', '800');
   ctx.restore();
@@ -1986,7 +1999,7 @@ function drawShiftHUD() {
   // orders：多張訂單同時存在，點擊切換要做的路線
   const ox = 352, ow = 252;
   const os = shift.orders || [];
-  text(L('訂單 ', 'Orders ') + shift.served + '/' + def.goal + (os.length ? L('　·　點擊切換路線', '  ·  click to switch route') : ''), ox, 18, 12, '#41586f', 'left', '900');
+  text(L('訂單 ', 'Orders ') + shift.served + '/' + def.goal + (os.length > 1 ? L('　·　點卡片換目標', '  ·  tap a card to switch') : ''), ox, 18, 12, '#41586f', 'left', '900');
   const gap = 6;
   const cw = Math.floor((ow - Math.max(0, os.length - 1) * gap) / Math.max(1, os.length));
   os.forEach((o, i) => {
@@ -1997,11 +2010,11 @@ function drawShiftHUD() {
     fillRR(x, y, cw, ch, 9, focused ? '#ffffff' : 'rgba(255,255,255,.7)', focused ? r.color : 'rgba(43,58,85,.2)', focused ? 2.5 : 1.5);
     fillRR(x + 5, y + 5, 18, 15, 4, r.color, INK, 1);
     text(o.route, x + 14, y + 13, 12, INK, 'center', '900');
-    text(ellipsisText(o.name, cw - 32, 12), x + 27, y + 13, 12, INK, 'left', '800');
+    text(ellipsisText(r.short || o.name, cw - 32, 12), x + 27, y + 13, 12, INK, 'left', '800');
     fillRR(x + 5, y + 24, cw - 10, 8, 4, '#e3ebf3');
     fillRR(x + 5, y + 24, (cw - 10) * or, 8, 4, or < 0.25 ? '#e85252' : or < 0.5 ? '#f0a23d' : '#3ec96b');
     text(Math.ceil(o.patience) + 's', x + cw - 5, y + 39, 12, or < 0.25 ? '#c84b4b' : '#5d7187', 'right', '800');
-    if (focused) text(L('加工中', 'Target'), x + 5, y + 39, 12, r.dark, 'left', '800');
+    if (focused) text(L('目標', 'Target'), x + 5, y + 39, 12, r.dark, 'left', '800');
   });
   if (combo >= 2) {
     fillRR(612, 24, 60, 22, 8, 'rgba(255,206,64,.95)', '#b78200', 1.5);
@@ -3411,6 +3424,14 @@ function routeTest() {
     if (!(d.score >= 0 && d.score <= 100)) errs.push('delivery score ' + d.score);
     if (!ROUTE_MAP[d.route]) errs.push('delivery route ' + d.route);
   }
+  // 訂單名稱跟著路線
+  (shift.orders || []).forEach((o) => { if (o.name !== routeOf(o.route).chip) errs.push('order name ' + o.name + ' != route ' + o.route); });
+  // 加倍站：D 車用的 10、12 站權重 2；A 標準沒有加倍站
+  const qa = new Array(12).fill(50); qa[9] = 100; qa[11] = 100;
+  const avgD = waferAvg({ route: 'D', q: qa }), avgA = waferAvg({ route: 'A', q: qa });
+  if (Math.abs(avgA - 700 / 12) > 0.01) errs.push('route A avg ' + avgA);
+  if (Math.abs(avgD - 900 / 14) > 0.01) errs.push('route D weighted avg ' + avgD);
+  ROUTES.forEach((r) => { if (r.key !== 'A' && r.focus.length !== 2) errs.push('route ' + r.key + ' focus ' + r.focus.length); });
   // 出貨後聚焦的訂單被換掉時，shift.order 也要同步
   syncOrder();
   if (shift.order !== focusedOrder()) errs.push('order alias out of sync');
